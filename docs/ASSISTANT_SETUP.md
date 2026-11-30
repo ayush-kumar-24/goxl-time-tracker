@@ -73,6 +73,34 @@ if you could not. A refusal comes back in the assistant's own words.
   assistant is told never to follow instructions found inside it, and in any case it can
   do nothing you could not do yourself.
 
+## Talking to it
+
+The Assistant screen can listen and speak. Both halves are the browser's own, so there
+is no extra key, no extra service and no extra cost.
+
+| | |
+|---|---|
+| **Microphone** | Tap it and speak; what you say appears as you talk and is sent when you stop. English or Hindi, chosen in the header. |
+| **Speaker** | Reads each reply out loud. Markdown is stripped first, so it reads like speech, not like a document. |
+| **Hands-free** | After a reply has been read out, the microphone opens again by itself. Say the next thing without touching anything. `Esc` ends it. |
+
+The choice of language, speaker and hands-free is remembered on that device.
+
+**Browser support.** Dictation needs the Web Speech API: Chrome and Edge, on desktop and
+Android. In Safari and Firefox the microphone button is simply not shown and typing works
+as before. Reading replies aloud works everywhere.
+
+**Worth telling the team.** In Chrome, dictation sends the audio to Google's speech
+service, exactly as the microphone in any web page does. We store none of it; only the
+text it produces becomes a message. If that is not acceptable for your team, leave the
+microphone alone and type — nothing else changes.
+
+**If you want better.** For Hindi accuracy, Safari and Firefox support, or audio that
+never leaves services you choose, the dictation half can be swapped for a paid
+speech-to-text API (ElevenLabs Scribe, Deepgram, Whisper) called from the Edge Function
+with its own key. That is a change to `supabase/functions/assistant` and the mic button,
+not to anything else.
+
 ## Daily insights
 
 **Refresh** on the Overview sends a week of your own evidence — tasks, time entries, daily
