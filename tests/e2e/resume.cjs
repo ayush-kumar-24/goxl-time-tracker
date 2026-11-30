@@ -89,6 +89,20 @@ const ok = (n, c, d) => { if (c) { passes++; console.log('PASS ' + n); } else { 
     await p.selectOption('#who', 'viraj'); await p.click('#side .nav[data-id="time"]');
     ok('somebody who does not track time gets no list', await p.locator('#paused').count() === 0);
 
+    // A second timer is private (see the hidden-timers rule), so its task must not look paused to
+    // anyone else either: with no time the team may see, the board shows no chip at all.
+    await p.click('#side .nav[data-id="tasks"]'); await p.click('[data-act="newtask"]');
+    await p.fill('#nt', 'Second timer task'); await p.selectOption('#nw', 'ayush');
+    await p.click('#newform button[type=submit]'); await p.keyboard.press('Escape');
+    await p.selectOption('#who', 'ayush'); await p.click('#top [data-act="quickstart"]');
+    ok('a second timer starts on the new task', /Timer started/.test(await act(() => p.click('.drawer [data-act="start"][data-id]:not([disabled]) >> nth=0'))));
+    const chip = async who => { await p.selectOption('#who', who); await p.click('#side .nav[data-id="tasks"]');
+      return p.locator('.tcard', { hasText: 'Second timer task' }).innerText(); };
+    const own = await chip('ayush');
+    ok('the owner sees their own second timer as running', /Timer running/.test(own), own);
+    const other = await chip('aarya');
+    ok('a teammate sees the private timer as neither running nor paused', !/Timer running/.test(other) && !/Paused/.test(other), other);
+
     ok('no page errors', errs.length === 0, errs.join(' | '));
   } catch (e) {
     fails++; console.log('FAIL test run stopped early: ' + (e.stack || e.message).split('\n').slice(0, 4).join(' / '));

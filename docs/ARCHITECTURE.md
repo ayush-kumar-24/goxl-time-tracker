@@ -18,6 +18,10 @@ timer on the same task, or general work under the same note, so the hours keep a
 name. A task leaves the list the moment it is marked done; a task that became blocked stays on the
 list but says what it waits on instead of offering Resume.
 
+The list each person sees is their own, private timers included. Everything other people see is
+worked out from the time entries the viewer may read, so a timer kept private by the
+parallel-timers rule stays private here: its task carries no **Paused** chip on the board.
+
 This is read-only front-end work on top of the existing timers: no table, function or permission
 was added. General work has nothing to mark done, so "Finished" hides such an item for that person
 on that device (`localStorage`, key `goxl_fin_<user id>`); it reappears if they track the same note
