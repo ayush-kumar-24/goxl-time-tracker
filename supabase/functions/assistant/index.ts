@@ -372,6 +372,18 @@ async function insights(ctx: Ctx) {
 }
 
 /* ---------------------------------------------------------------- serve */
+// Projects on the newer key system have SUPABASE_PUBLISHABLE_KEYS (a JSON object of
+// named keys) instead of, or as well as, the legacy SUPABASE_ANON_KEY. Either is fine
+// here: the person's own token in the Authorization header is what decides access.
+function publishableKey(): string {
+  const legacy = Deno.env.get('SUPABASE_ANON_KEY');
+  if (legacy) return legacy;
+  try {
+    const keys = JSON.parse(Deno.env.get('SUPABASE_PUBLISHABLE_KEYS') || '{}');
+    return keys.default || Object.values(keys)[0] as string || '';
+  } catch { return ''; }
+}
+
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS });
   if (req.method !== 'POST') return json({ error: 'Use POST.' }, 405);
@@ -379,11 +391,8 @@ Deno.serve(async (req) => {
 
   const auth = req.headers.get('Authorization') || '';
   if (!auth.startsWith('Bearer ')) return json({ error: 'Sign in first.' }, 401);
-  const sb = createClient(
-    Deno.env.get('SUPABASE_URL') || '',
-    Deno.env.get('SUPABASE_ANON_KEY') || '',
-    { global: { headers: { Authorization: auth } }, auth: { persistSession: false } }
-  );
+  const sb = createClient(Deno.env.get('SUPABASE_URL') || '', publishableKey(),
+    { global: { headers: { Authorization: auth } }, auth: { persistSession: false } });
 
   const { data: userRes } = await sb.auth.getUser();
   const user = userRes?.user;

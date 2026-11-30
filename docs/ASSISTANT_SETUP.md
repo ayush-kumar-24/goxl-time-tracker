@@ -16,7 +16,9 @@ assistant needs `20261203090000_assistant_core.sql`.
 
 ## 2. Set the secrets
 
-In the Supabase dashboard: **Edge Functions → Secrets**, or:
+In the Supabase dashboard: **Edge Functions → Secrets**
+(`/dashboard/project/<your-project-ref>/functions/secrets` — not Project Settings), or
+with the CLI **in a terminal**, never in the SQL editor:
 
 ```
 supabase secrets set ANTHROPIC_API_KEY=sk-ant-...
@@ -33,7 +35,9 @@ Optional: `ASSISTANT_MODEL` (default `claude-sonnet-5-5`).
 supabase functions deploy assistant
 ```
 
-`SUPABASE_URL` and `SUPABASE_ANON_KEY` are provided by the platform; you do not set them.
+`SUPABASE_URL` and the project's publishable key are provided by the platform; you do not
+set them. Projects on the newer key system expose `SUPABASE_PUBLISHABLE_KEYS` instead of
+`SUPABASE_ANON_KEY`, and the function reads whichever is there.
 
 ## 4. Check it
 
