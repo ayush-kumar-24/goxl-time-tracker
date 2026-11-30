@@ -215,6 +215,12 @@ td.wrapc{white-space:normal;min-width:160px;max-width:240px}
 .aihearbar{display:flex;align-items:center;gap:10px;margin:0 14px 10px;padding:9px 13px;border:1px solid var(--accent-soft);background:var(--accent-soft);border-radius:var(--r);font-size:12.5px;color:var(--forest)}
 .aihearbar span:nth-child(2){flex:1;min-width:0}
 .aihearbar .btn{border-color:transparent;background:var(--panel)}
+.aihearbar.talking{border-color:var(--forest)}
+.aihearbar .chip{background:var(--panel);color:var(--muted)}
+.aihearbar.queued{background:var(--soft);border-color:var(--line);color:var(--ink);gap:8px}
+.aihearbar.queued .grow{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.aihearbar .cdown{color:var(--muted);font-size:11.5px;white-space:nowrap}
+.aihearbar .cdown b{font-family:var(--mono);color:var(--ink)}
 .miclive{width:9px;height:9px;flex:none;border-radius:50%;background:var(--bad);animation:micblink 1s infinite}
 @keyframes micblink{0%,100%{opacity:1}50%{opacity:.25}}
 .kbd{display:inline-block;min-width:17px;text-align:center;font:600 11px/1.4 var(--mono);border:1px solid var(--line);border-bottom-width:2px;border-radius:4px;padding:0 4px;background:var(--panel);color:var(--ink)}
@@ -354,7 +360,7 @@ const S = {
   fPerson:'all', fProject:'all', docSel:'d1', docQ:'', docProj:'all', docEdit:false,
   active:{}, seq:100, recurrences:[],
   ai:{conv:null, msgs:[], busy:false, draft:'', err:'', last:'', step:''}, suggestions:[], sugBusy:false,
-  voice:{listening:false, heard:'', speak:false, hands:false, lang:'en-IN', err:''},
+  voice:{listening:false, heard:'', speak:false, hands:false, lang:'en-IN', err:'', speaking:false, pending:'', left:0, vad:''},
   tasks:[
     {id:'t1', title:'Finalize PID scoring schema',        project:'clarityos', who:'ayush',   est:6,  status:'done',  deps:[]},
     {id:'t2', title:'Diagnosis API endpoints',            project:'clarityos', who:'aarya',    est:10, status:'doing', deps:['t1']},
@@ -1086,7 +1092,7 @@ function suggestionsCard(){
 const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
 const canHear = () => !!SR, canSpeak = () => 'speechSynthesis' in window;
 const VOICE_LANGS = [['en-IN','English'],['hi-IN','हिंदी']];
-let recog = null;
+let recog = null, micvad = null, hush = null, sendTimer = null;
 
 function loadVoicePrefs(){
   try { const v = JSON.parse(localStorage.getItem('goxl_voice') || '{}');
@@ -1115,14 +1121,65 @@ function speakReply(text, then){
     speechSynthesis.speak(u);
   } catch(e){ then && then(); }
 }
-const hushVoice = () => { try { speechSynthesis.cancel(); } catch(e){} stopListening(); };
+
+/* Silero VAD (github.com/ricky0123/vad) tells us when a sentence really ended. The
+   browser's own recogniser is poor at this: it cuts at the first breath. Loaded from a
+   CDN the first time the microphone is used; if it will not load, a plain silence timer
+   takes over and nothing else changes. */
+const VAD_ORT = 'https://cdn.jsdelivr.net/npm/onnxruntime-web@1.22.0/dist/';
+const VAD_PKG = 'https://cdn.jsdelivr.net/npm/@ricky0123/vad-web@0.0.31/dist/';
+async function ensureVAD(){
+  if (window.vad && window.vad.MicVAD) return true;
+  try { await loadScript(VAD_ORT + 'ort.wasm.min.js'); await loadScript(VAD_PKG + 'bundle.min.js');
+        return !!(window.vad && window.vad.MicVAD); } catch(e){ return false; }
+}
+async function startVAD(){
+  if (!await ensureVAD()) { S.voice.vad = 'off'; return false; }
+  try {
+    micvad = await window.vad.MicVAD.new({
+      onSpeechStart: () => { S.voice.speaking = true; cancelSend(false); paintVoice(); },   // they are saying something new
+      onSpeechEnd: () => { S.voice.speaking = false; paintVoice(); stopListening(); },
+      onnxWASMBasePath: VAD_ORT, baseAssetPath: VAD_PKG
+    });
+    micvad.start(); S.voice.vad = 'on'; if (S.voice.listening) render();   // the strip can now say it waits for you to finish
+    return true;
+  } catch(e){ micvad = null; S.voice.vad = 'off'; return false; }
+}
+function stopVAD(){ if (micvad){ try { micvad.pause(); if (micvad.destroy) micvad.destroy(); } catch(e){} micvad = null; } }
+// Without the VAD: stop after a pause long enough to be the end of a sentence.
+function touchHush(){ clearTimeout(hush); if (!micvad) hush = setTimeout(() => stopListening(), 1600); }
+
+/* Nothing is sent the instant you stop talking. The words wait a moment with Cancel and
+   Edit, so a misheard sentence never becomes an action on its own. */
+function queueSend(text){
+  clearInterval(sendTimer);
+  S.voice.pending = text; S.voice.left = S.voice.hands ? 2 : 3; render();
+  sendTimer = setInterval(() => {
+    S.voice.left--;
+    if (S.voice.left > 0){ const el = $('#aicount'); if (el) el.textContent = S.voice.left; return; }
+    clearInterval(sendTimer); const t = S.voice.pending; S.voice.pending = ''; S.voice.left = 0;
+    if (t) askAI(t); else render();
+  }, 1000);
+}
+// keep = true leaves the words in the box to edit; keep = false throws them away.
+function cancelSend(keep){
+  if (!S.voice.pending && !sendTimer) return;
+  clearInterval(sendTimer); sendTimer = null;
+  const t = S.voice.pending; S.voice.pending = ''; S.voice.left = 0;
+  if (keep && t) S.ai.draft = t;
+  render();
+  if (keep && t){ const i = $('#aiIn'); if (i){ i.focus(); i.setSelectionRange(i.value.length, i.value.length); } }
+}
+const hushVoice = () => { try { speechSynthesis.cancel(); } catch(e){} clearInterval(sendTimer); sendTimer = null;
+  S.voice.pending = ''; S.voice.left = 0; stopVAD(); stopListening(); };
 
 function startListening(){
   if (!canHear() || S.voice.listening || S.ai.busy) return;
   try { speechSynthesis.cancel(); } catch(e){}
+  cancelSend(false);
   let finalText = '';
   recog = new SR();
-  recog.lang = S.voice.lang; recog.interimResults = true; recog.continuous = false; recog.maxAlternatives = 1;
+  recog.lang = S.voice.lang; recog.interimResults = true; recog.continuous = true; recog.maxAlternatives = 1;
   recog.onresult = e => {
     let interim = '';
     for (let i = e.resultIndex; i < e.results.length; i++){
@@ -1130,26 +1187,34 @@ function startListening(){
       if (r.isFinal) finalText += r[0].transcript; else interim += r[0].transcript;
     }
     S.voice.heard = (finalText + ' ' + interim).trim();
-    const box = $('#aiIn'); if (box){ box.value = S.voice.heard; S.ai.draft = S.voice.heard; }
-    const live = $('#aihear'); if (live) live.textContent = S.voice.heard || 'Listening…';
+    touchHush(); paintVoice();
   };
   recog.onerror = e => {
     S.voice.err = e.error === 'not-allowed' ? 'The microphone is blocked. Allow it for this site in your browser, then try again.'
-      : e.error === 'no-speech' ? '' : 'The microphone stopped: ' + e.error + '.';
-    S.voice.hands = false;
+      : (e.error === 'no-speech' || e.error === 'aborted') ? '' : 'The microphone stopped: ' + e.error + '.';
+    if (e.error === 'not-allowed') S.voice.hands = false;
   };
   recog.onend = () => {
-    S.voice.listening = false; recog = null;
+    S.voice.listening = false; S.voice.speaking = false; recog = null;
+    clearTimeout(hush); stopVAD();
     const text = (finalText || S.voice.heard || '').trim();
     S.voice.heard = '';
-    if (text) { askAI(text); } else { render(); }
+    if (text) queueSend(text); else render();
   };
   S.voice.err = ''; S.voice.heard = ''; S.voice.listening = true; render();
   try { recog.start(); } catch(e){ S.voice.listening = false; render(); }
+  touchHush();
+  startVAD().then(ok => { if (ok) clearTimeout(hush); paintVoice(); });   // the timer steps aside once the VAD is up
 }
 function stopListening(){
-  if (!recog) { if (S.voice.listening){ S.voice.listening = false; render(); } return; }
-  try { recog.stop(); } catch(e){ recog = null; S.voice.listening = false; render(); }
+  clearTimeout(hush);
+  if (!recog) { stopVAD(); if (S.voice.listening){ S.voice.listening = false; render(); } return; }
+  try { recog.stop(); } catch(e){ recog = null; stopVAD(); S.voice.listening = false; render(); }
+}
+// Only the listening strip changes while someone speaks; redrawing the page would fight the microphone.
+function paintVoice(){
+  const live = $('#aihear'); if (live) live.textContent = S.voice.heard || (S.voice.speaking ? 'Listening…' : 'Say something…');
+  const bar = $('#aibar'); if (bar) bar.classList.toggle('talking', !!S.voice.speaking);
 }
 const toggleListening = () => S.voice.listening ? stopListening() : startListening();
 // Hands-free: after the reply has been read out, the microphone opens again by itself.
@@ -1218,12 +1283,14 @@ views.assistant = () => {
     <div class="aifeed" id="aifeed">${feed}${thinking}</div>
     ${S.ai.err?`<div class="aierr"><span>${esc(S.ai.err)}</span>${S.ai.last?`<button class="btn sm" data-act="airetry">Try again</button>`:''}</div>`:''}
     ${S.voice.err?`<div class="aierr"><span>${esc(S.voice.err)}</span></div>`:''}
-    ${S.voice.listening?`<div class="aihearbar"><span class="miclive"></span><span id="aihear">${esc(S.voice.heard||'Listening…')}</span><button class="btn sm" data-act="aimic">Stop</button></div>`:''}
+    ${S.voice.listening?`<div class="aihearbar" id="aibar"><span class="miclive"></span><span id="aihear">${esc(S.voice.heard||'Say something…')}</span>${S.voice.vad==='on'?'<span class="chip">waits for you to finish</span>':''}<button class="btn sm" data-act="aimic">Stop</button></div>`:''}
+    ${S.voice.pending?`<div class="aihearbar queued"><span class="grow">“${esc(S.voice.pending)}”</span><span class="cdown">sending in <b id="aicount">${S.voice.left}</b></span>
+      <button class="btn sm" data-act="aiedit">Edit</button><button class="btn sm" data-act="aidrop">Cancel</button><button class="btn sm pri" data-act="ainow">Send now</button></div>`:''}
     <form class="aicomp" id="aiform">
       ${canHear()?`<button type="button" class="micbtn ${S.voice.listening?'live':''}" data-act="aimic" aria-label="${S.voice.listening?'Stop listening':'Speak instead of typing'}" title="${S.voice.listening?'Stop listening':'Speak instead of typing'}" ${S.ai.busy?'disabled':''}>${MIC}</button>`:''}
       <textarea id="aiIn" rows="1" placeholder="Ask, or tell me what to do…  (Shift+Enter for a new line)" aria-label="Message the assistant" ${S.ai.busy?'disabled':''}>${esc(S.ai.draft)}</textarea>
       <button class="btn pri" type="submit" ${S.ai.busy?'disabled':''}>Send</button></form>
-    <div class="aifoot">It acts as you: anything it cannot do by your own permissions, it will say so. Deleting, roles and access always stay with you. <span class="kbd">/</span> from any screen brings you back here.${canHear()?' Tap the microphone and speak — English or Hindi. <span class="kbd">Esc</span> stops listening.':' This browser cannot listen; Chrome or Edge can.'}</div>
+    <div class="aifoot">It acts as you: anything it cannot do by your own permissions, it will say so. Deleting, roles and access always stay with you. <span class="kbd">/</span> from any screen brings you back here.${canHear()?' Tap the microphone and speak — English or Hindi. It waits for you to finish, then shows the words before sending. <span class="kbd">Esc</span> stops everything.':' This browser cannot listen; Chrome or Edge can.'}</div>
   </div>`;
 };
 
@@ -1764,6 +1831,9 @@ document.addEventListener('click', e=>{
   else if(a==='aiask'){ askAI(id); }
   else if(a==='ainew'){ hushVoice(); S.ai={conv:null, msgs:[], busy:false, draft:'', err:'', last:''}; render(); }
   else if(a==='aimic'){ toggleListening(); }
+  else if(a==='aiedit'){ cancelSend(true); }
+  else if(a==='aidrop'){ cancelSend(false); }
+  else if(a==='ainow'){ const t=S.voice.pending; cancelSend(false); if(t) askAI(t); }
   else if(a==='aispeak'){ S.voice.speak=!S.voice.speak; if(!S.voice.speak){ try{speechSynthesis.cancel();}catch(e){} S.voice.hands=false; } saveVoicePrefs(); render(); }
   else if(a==='aihands'){ S.voice.hands=!S.voice.hands; if(S.voice.hands){ S.voice.speak=true; } saveVoicePrefs(); render(); if(S.voice.hands&&!S.ai.busy) startListening(); }
   else if(a==='airetry'){ const t=S.ai.last; S.ai.err=''; if(t) askAI(t); }
@@ -1834,7 +1904,7 @@ document.addEventListener('change', e=>{
 });
 document.addEventListener('keydown', e=>{
   // "/" anywhere outside a field opens the assistant with the box focused.
-  if(e.key==='Escape' && (S.voice.listening || S.voice.hands)){ S.voice.hands=false; saveVoicePrefs(); hushVoice(); render(); return; }
+  if(e.key==='Escape' && (S.voice.listening || S.voice.hands || S.voice.pending)){ S.voice.hands=false; saveVoicePrefs(); hushVoice(); render(); return; }
   if(e.key==='/' && !/^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName) && !e.metaKey && !e.ctrlKey && S.open===null){
     e.preventDefault(); S.view='assistant'; render(); return; }
   if(e.target.id==='aiIn' && e.key==='Enter' && !e.shiftKey){ e.preventDefault(); const x=e.target.value.trim(); if(x) askAI(x); return; }

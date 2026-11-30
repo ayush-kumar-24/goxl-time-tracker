@@ -95,11 +95,41 @@ service, exactly as the microphone in any web page does. We store none of it; on
 text it produces becomes a message. If that is not acceptable for your team, leave the
 microphone alone and type — nothing else changes.
 
-**If you want better.** For Hindi accuracy, Safari and Firefox support, or audio that
-never leaves services you choose, the dictation half can be swapped for a paid
-speech-to-text API (ElevenLabs Scribe, Deepgram, Whisper) called from the Edge Function
-with its own key. That is a change to `supabase/functions/assistant` and the mic button,
-not to anything else.
+### Getting it to hear you right
+
+Three things do the work, and none of them costs anything:
+
+1. **It knows your words.** Every message carries a short list of your projects, your
+   open tasks and your teammates' names, so the model maps "out box relay" to **Outbox
+   Relay** and "go excel" to **GoXL** instead of taking them literally. Dictation gets
+   ordinary words right far more often than it gets names right, and names are what a
+   command is made of. This is where most of the accuracy comes from.
+2. **It waits for you to finish.** The browser's own recogniser cuts at the first breath.
+   [Silero VAD](https://github.com/ricky0123/vad) runs in the page and says when a
+   sentence has actually ended, so long sentences survive. It loads from a CDN the first
+   time you use the microphone; if it cannot load, a plain pause timer takes over and
+   nothing else changes.
+3. **Nothing is sent the instant you stop.** The words wait a few seconds with **Edit**,
+   **Cancel** and **Send now**. A misheard sentence never becomes an action on its own.
+
+### If you want more than that
+
+Dictation could be moved to a paid API called from the Edge Function. That would also
+bring Safari and Firefox in, since they have no Web Speech API at all. Figures as of
+November 2026:
+
+| Service | List price | Code-switching (Hindi–English) | Where the audio goes |
+|---|---|---|---|
+| ElevenLabs Scribe v3 | $0.20 per audio hour | 6.8% word error rate | United States |
+| Sarvam `saaras:v3` | ₹0.49 per minute (₹0.38 on a paid plan) | built for Indian languages and code-mixing | India |
+| Groq `whisper-large-v3-turbo` | $0.04 per audio hour | usable, behind the two above | United States |
+| Deepgram Nova-3 | $0.258 per audio hour | 49.4% word error rate — poor for Hinglish | United States |
+
+At this team's size — eight people, roughly an hour of speech a day between them — every
+one of these costs between a few rupees and about ₹25 a month, so the choice is about
+accuracy and where the audio goes, not about price. Nothing here is implemented yet; it
+is a change to `supabase/functions/assistant` and the microphone button, and nothing
+else.
 
 ## Daily insights
 
