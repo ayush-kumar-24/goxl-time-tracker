@@ -155,7 +155,22 @@ td.wrapc{white-space:normal;min-width:160px;max-width:240px}
 .msg{display:flex;gap:10px}
 .msg .t{font-size:11px;color:var(--muted);margin-left:6px;font-weight:400;font-family:var(--mono)}
 .msg p{margin:2px 0 0;max-width:70ch;overflow-wrap:anywhere}
-.compose{display:flex;gap:8px;padding:12px;border-top:1px solid var(--line)}
+.compose{display:flex;gap:8px;padding:12px;border-top:1px solid var(--line);position:relative}
+.mention{background:var(--accent-soft);color:var(--forest);font-weight:600;border-radius:4px;padding:0 3px}
+.mention.me{background:var(--lime);color:var(--forest-deep)}
+.msg.forme{background:rgba(200,230,0,.12);border-radius:var(--r);padding:6px;margin:-6px}
+.msg.flash{animation:flash 1.6s}
+@keyframes flash{0%,40%{background:rgba(200,230,0,.45)}100%{background:transparent}}
+.mbox{position:absolute;left:12px;bottom:100%;margin-bottom:4px;background:var(--panel);border:1px solid var(--line);border-radius:var(--r);box-shadow:0 6px 20px rgba(15,42,30,.15);min-width:240px;max-width:360px;z-index:5;padding:4px}
+.mbox button{display:flex;gap:8px;align-items:center;width:100%;background:none;border:0;padding:6px 8px;border-radius:var(--r);cursor:pointer;text-align:left}
+.mbox button[aria-selected="true"],.mbox button:hover{background:var(--soft)}
+.chans .cnt{float:right;font-size:10.5px;font-weight:600;background:var(--bad);color:#fff;border-radius:99px;padding:1px 7px;margin-left:6px}
+.bell{position:relative;background:none;border:1px solid var(--line);border-radius:var(--r);width:38px;height:38px;display:grid;place-items:center;cursor:pointer;color:var(--forest)}
+.bell:hover{border-color:var(--forest-mid)}
+.bell .n{position:absolute;top:-6px;right:-6px;font-size:10.5px;font-weight:600;background:var(--bad);color:#fff;border-radius:99px;padding:1px 6px;min-width:18px;text-align:center}
+.notif{display:flex;gap:10px;padding:10px;border-radius:var(--r);cursor:pointer;width:100%;background:none;border:1px solid transparent;text-align:left}
+.notif:hover{background:var(--soft)}
+.notif.unread{background:var(--accent-soft);border-color:rgba(41,88,67,.25)}
 .compose input{flex:1}
 .shade{position:fixed;inset:0;background:rgba(15,42,30,.5);z-index:20;display:flex;justify-content:flex-end}
 .drawer{width:min(460px,100%);height:100%;background:var(--panel);padding:20px;overflow:auto;display:flex;flex-direction:column;gap:16px;border-left:1px solid var(--line)}
@@ -307,6 +322,8 @@ const S = {
  ['sumit','',1,16,0,45,'Partner call']
 ].forEach((e,i)=>{ const st=WEEK0+e[2]*DAY+(e[3]*60+e[4])*MIN; S.entries.push({id:'e'+i,person:e[0],task:e[1],note:e[6]||'',start:st,end:st+e[5]*MIN}); });
 const now0 = Date.now();
+const DEMO_T0 = now0;   // sample messages count as already read when the demo opens
+S.msgs.forEach((m,i)=>{ m.id='m'+i; m.at=now0-(S.msgs.length-i)*60000; m.mentions=[]; });
 // Running timers per person, newest first. Most people run one; a few (max_parallel_timers) may run up to three.
 S.active = { ayush:[{id:'r1',task:'t6',start:now0-47*MIN}], aarya:[{id:'r2',task:'t2',start:now0-95*MIN}], savitri:[{id:'r3',task:'t3',start:now0-130*MIN}], akshat:[{id:'r4',task:'t8',start:now0-20*MIN}] };
 
@@ -633,7 +650,7 @@ function leadRow(p){
     ${pend&&can('approveLead')?`<button class="btn sm pri" data-act="leadok" data-id="${pend.id}">Approve</button><button class="btn sm" data-act="leadno" data-id="${pend.id}">Reject</button>`:''}
     ${!pend&&can('suggestLead')?`<select id="lead-${p.id}" aria-label="Suggest a lead for ${esc(p.name)}"><option value="">Suggest a lead…</option>${activeMembers().filter(m=>m.id!==p.lead).map(m=>`<option value="${m.id}">${esc(m.name)}</option>`).join('')}</select><button class="btn sm" data-act="leadsuggest" data-id="${p.id}">Suggest</button>`:''}</div>`;
 }
-function sysMsg(pid,text){ S.msgs.push({ch:pid,who:S.user,t:tm(Date.now()),x:text}); }
+function sysMsg(pid,text){ S.msgs.push({id:'m'+(++S.seq),ch:pid,who:S.user,t:tm(Date.now()),at:Date.now(),x:text,mentions:[]}); }
 function suggestLead(pid,nid){
   if(!can('suggestLead')) return toast('Your role cannot suggest a project lead.');
   if(S.leadReqs.some(r=>r.project===pid&&r.status==='pending')) return toast('A suggestion is already waiting for approval.');
@@ -1097,12 +1114,82 @@ views.reports = () => {
   <div class="card" style="margin-top:16px"><h2>Needs attention</h2>${S.tasks.filter(blocked).map(t=>`<div class="li"><div class="grow"><b>${esc(t.title)}</b><div class="muted">${esc(P(t.who).name)} is waiting on ${openDeps(t).map(d=>esc(d.title)+' ('+esc(P(d.who).name.split(' ')[0])+')').join(', ')}</div></div></div>`).join('') || '<p class="muted">No blocked tasks.</p>'}</div>`;
 };
 
+/* ---------- Chat: unread messages, @mentions and the notification bell ---------- */
+S.notifs = []; S.readsBy = {}; S.reads = {}; S.mentionPick = new Set(); S.mbox = null;
+const cap99 = n => n > 99 ? '99+' : String(n);
+const chanName = ch => (S.channels.find(c => c[0] === ch) || [0, ch])[1];
+// When I last read a channel. Live: from the database; demo: per person, starting at page load.
+const lastRead = ch => LIVE ? (S.reads[ch] || 0) : ((S.readsBy[S.user] || {})[ch] || DEMO_T0);
+const unreadIn = ch => S.msgs.filter(m => m.ch === ch && m.who !== S.user && (m.at || 0) > lastRead(ch)).length;
+const unreadTotal = () => visChannels().reduce((a, [id]) => a + unreadIn(id), 0);
+const myNotifs = () => S.notifs.filter(n => !n.user || n.user === S.user);   // live rows are already only mine
+const unreadNotifs = () => myNotifs().filter(n => !n.read).length;
+// Saving "read up to" for a channel. Live mode stores it in the database.
+let persistRead = (ch, at) => { (S.readsBy[S.user] = S.readsBy[S.user] || {})[ch] = at; };
+function markChannelRead(ch){ if (!unreadIn(ch)) return; const last = S.msgs.filter(m => m.ch === ch).reduce((a, m) => Math.max(a, m.at || 0), 0); persistRead(ch, last); }
+// People who can see a channel, and so can be mentioned in it.
+const channelMembers = ch => people.filter(p => p.on && p.id !== S.user && (ch === 'general' || visIds(p.id).includes(ch)));
+function msgHTML(m){
+  let x = esc(m.x); const ids = (m.mentions || []).filter(id => people.some(p => p.id === id));
+  ids.sort((a, b) => P(b).name.length - P(a).name.length).forEach(id => { const tag = esc('@' + P(id).name); x = x.split(tag).join(`<span class="mention ${id === S.user ? 'me' : ''}">${tag}</span>`); });
+  return `<div class="msg ${ids.includes(S.user) ? 'forme' : ''}" data-mid="${esc(m.id || '')}">${av(m.who)}<div><b>${esc(P(m.who).name)}</b><span class="t">${esc(m.t)}</span><p>${x}</p></div></div>`;
+}
 function msgList(){
   const ms=S.msgs.filter(m=>m.ch===S.channel);
-  return ms.map(m=>`<div class="msg">${av(m.who)}<div><b>${esc(P(m.who).name)}</b><span class="t">${esc(m.t)}</span><p>${esc(m.x)}</p></div></div>`).join('') || '<p class="muted">No messages yet.</p>';
+  return ms.map(msgHTML).join('') || '<p class="muted">No messages yet.</p>';
 }
-views.chat = () => `<div class="chat"><div class="card chans" style="padding:8px">${visChannels().map(([id,n])=>`<button data-act="chan" data-id="${id}" aria-current="${S.channel===id}"># ${esc(n)}</button>`).join('')}</div>
-  <div class="card room"><div class="msgs" id="msgs">${msgList()}</div><div class="compose"><input type="text" id="msgIn" placeholder="Message #${esc(LIVE?(S.channels.find(c=>c[0]===S.channel)||[0,S.channel])[1]:S.channel)}" aria-label="Message"><button class="btn pri" data-act="send">Send</button></div></div></div>`;
+views.chat = () => `<div class="chat"><div class="card chans" style="padding:8px">${visChannels().map(([id,n])=>{ const u=id===S.channel?0:unreadIn(id); return `<button data-act="chan" data-id="${id}" aria-current="${S.channel===id}"># ${esc(n)}${u?`<span class="cnt" aria-label="${u} unread">${cap99(u)}</span>`:''}</button>`; }).join('')}</div>
+  <div class="card room"><div class="msgs" id="msgs">${msgList()}</div><div class="compose"><div id="mbox"></div><input type="text" id="msgIn" autocomplete="off" placeholder="Message #${esc(LIVE?chanName(S.channel):S.channel)}" aria-label="Message"><button class="btn pri" data-act="send">Send</button></div></div></div>`;
+// The @mention picker under the message box.
+function mentionQuery(){ const i=$('#msgIn'); if(!i) return null; const before=i.value.slice(0, i.selectionStart); const m=/(^|\s)@([^\s@]{0,30})$/.exec(before); return m ? {q:m[2].toLowerCase(), start:before.length-m[2].length-1} : null; }
+function renderMbox(){
+  const box=$('#mbox'); if(!box) return; const mq=mentionQuery();
+  const list = mq ? channelMembers(S.channel).filter(p => p.name.toLowerCase().split(/\s+/).some(w => w.startsWith(mq.q)) || p.name.toLowerCase().startsWith(mq.q)).slice(0, 6) : [];
+  if(!list.length){ box.innerHTML=''; S.mbox=null; return; }
+  S.mbox = {list, start:mq.start, sel:Math.min(S.mbox&&S.mbox.sel||0, list.length-1)};
+  box.innerHTML = `<div class="mbox" role="listbox" aria-label="Mention someone">${list.map((p,k)=>`<button type="button" role="option" aria-selected="${k===S.mbox.sel}" data-act="mpick" data-id="${p.id}">${av(p.id)}<span>${esc(p.name)}<br><span class="muted" style="font-size:11.5px">${esc(p.role||'')}</span></span></button>`).join('')}</div>`;
+}
+function pickMention(pid){
+  const i=$('#msgIn'); if(!i||!S.mbox) return; const name='@'+P(pid).name+' ';
+  const end=i.selectionStart; i.value=i.value.slice(0,S.mbox.start)+name+i.value.slice(end);
+  const pos=S.mbox.start+name.length; i.setSelectionRange(pos,pos); S.mentionPick.add(pid); S.mbox=null; $('#mbox').innerHTML=''; i.focus();
+}
+const mentionsIn = text => [...S.mentionPick].filter(id => text.includes('@' + P(id).name));
+// Desktop alerts: only after the person turns them on, and only for things that need them.
+const canDesktop = () => typeof Notification !== 'undefined';
+function desktopNotify(title, body, go){
+  try { if (!canDesktop() || Notification.permission !== 'granted') return;
+    const n = new Notification(title, { body, tag: 'goxl-' + title, icon: LOGO }); n.onclick = () => { window.focus(); if (go) go(); n.close(); }; } catch (e) {}
+}
+// Called with what arrived since the last check (live mode).
+function alertArrivals(newMsgs, newNotifs){
+  const goChan = ch => () => { S.view='chat'; S.channel=ch; render(); };
+  newNotifs.forEach(n => { toast(P(n.actor).name + ' mentioned you in #' + chanName(n.channel) + '.'); desktopNotify(P(n.actor).name + ' mentioned you in #' + chanName(n.channel), n.excerpt, () => openNotif(n.id)); });
+  const mentioned = new Set(newNotifs.map(n => n.msg));
+  const others = newMsgs.filter(m => !mentioned.has(m.id) && !(S.view === 'chat' && m.ch === S.channel && !document.hidden));
+  if (!others.length) return;
+  const last = others[others.length - 1];
+  if (!newNotifs.length) toast(others.length === 1 ? 'New message from ' + P(last.who).name + ' in #' + chanName(last.ch) + '.' : others.length + ' new messages.');
+  if (document.hidden) desktopNotify(others.length === 1 ? P(last.who).name + ' in #' + chanName(last.ch) : others.length + ' new messages', others.length === 1 ? last.x : 'Latest from ' + P(last.who).name + ' in #' + chanName(last.ch), goChan(last.ch));
+}
+let markNotifRead = id => { const n = S.notifs.find(x => x.id === id); if (n) n.read = true; };
+let markAllNotifsRead = () => { myNotifs().forEach(n => { n.read = true; }); };
+function openNotif(id){
+  const n = myNotifs().find(x => x.id === id); if (!n) return;
+  if (!n.read) markNotifRead(id);
+  n.read = true; S.open = null; S.view = 'chat'; S.channel = n.channel; render();
+  const el = document.querySelector(`#msgs [data-mid="${CSS.escape(String(n.msg))}"]`); if (el) { el.scrollIntoView({block:'center'}); el.classList.add('flash'); }
+}
+function notifsHTML(){
+  const list = myNotifs(), unread = list.filter(n => !n.read).length;
+  const desk = !canDesktop() ? '' : Notification.permission === 'granted' ? '<p class="muted" style="margin:0">Desktop alerts are on.</p>'
+    : Notification.permission === 'denied' ? '<p class="muted" style="margin:0">Desktop alerts are blocked in your browser settings for this site.</p>'
+    : '<button class="btn sm" data-act="deskon" style="align-self:flex-start">Turn on desktop alerts</button>';
+  return `<div class="shade" data-act="close"><div class="drawer"><div style="display:flex;justify-content:space-between;gap:12px"><h2>Notifications</h2><button class="btn sm" data-act="close">Close</button></div>
+    <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">${unread?'<button class="btn sm" data-act="notifsread">Mark all as read</button>':''}${desk}</div>
+    <div class="list">${list.length ? list.map(n => `<button class="notif ${n.read?'':'unread'}" data-act="opennotif" data-id="${esc(String(n.id))}">${av(n.actor)}<span class="grow"><b>${esc(P(n.actor).name)}</b> mentioned you in <b>#${esc(chanName(n.channel))}</b><br><span class="muted">${esc(clip(n.excerpt, 140))}</span><br><span class="muted" style="font-size:11.5px">${esc(n.when || '')}</span></span></button>`).join('') : '<p class="muted" style="margin:0">No notifications yet. When someone mentions you with @ in chat, it shows here.</p>'}</div></div></div>`;
+}
+const BELL = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 8a6 6 0 1 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>';
 
 /* ---------- Shell ---------- */
 // GoXL logo, stored in the page so it shows wherever the page is opened from. Source file: team/logo.png
@@ -1110,9 +1197,10 @@ const LOGO = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAKoAAAA2CAYAAABX0gK6
 const NAV=[['dashboard','Overview'],['tasks','Tasks'],['time','Time'],['projects','Projects'],['log','Daily log'],['founder','Founder dashboard'],['docs','Docs'],['reports','Reports'],['chat','Team chat'],['admin','Admin']];
 const TITLE={dashboard:'Team overview',tasks:'Task board',time:'Time tracking',projects:'Project contribution',docs:'Document manager',reports:'Reports',chat:'Team chat',admin:'Super admin panel',log:'Daily log',founder:'Founder dashboard'};
 function renderSide(){
-  const me=P(S.user), bl=S.tasks.filter(blocked).length;
+  const me=P(S.user), bl=S.tasks.filter(blocked).length, waiting=unreadTotal()+unreadNotifs();
+  document.title = (waiting ? '('+cap99(waiting)+') ' : '') + 'GoXL Team Hub';
   $('#side').innerHTML=`<div class="brand"><img src="${LOGO}" width="112" height="36" alt="GoXL"><span>Team Hub</span></div>`
-   + NAV.filter(navOk).map(([id,n])=>`<button class="nav" data-act="nav" data-id="${id}" ${S.view===id?'aria-current="page"':''}><span>${n}</span>${id==='tasks'&&bl?`<span class="n">${bl}</span>`:''}</button>`).join('')
+   + NAV.filter(navOk).map(([id,n])=>`<button class="nav" data-act="nav" data-id="${id}" ${S.view===id?'aria-current="page"':''}><span>${n}</span>${id==='tasks'&&bl?`<span class="n">${bl}</span>`:''}${id==='chat'&&unreadTotal()?`<span class="n" aria-label="unread messages">${cap99(unreadTotal())}</span>`:''}</button>`).join('')
    + `<div class="me"><div class="row">${av(me.id)}<div><b>${esc(me.name)}</b><small>${esc(me.role)}<br><b>${ROLES[me.rk]}</b></small></div></div><small>Signed in. Stays signed in on this device.</small><button class="btn sm" data-act="signout">Sign out</button></div>`;
 }
 function renderTop(){
@@ -1124,13 +1212,15 @@ function renderTop(){
   const resume=pz.length?`${pwPill}<button class="btn pri start" data-act="resume" data-id="${pz[0].id}" title="Carry on with ${esc(pz[0].title)}">Resume ${esc(clip(pz[0].title,26))}</button><button class="btn start" data-act="quickstart">Start something else</button>`:'';
   const pill=rs.length>1?`<button class="pill run" style="border:0;cursor:pointer" data-act="nav" data-id="time" title="See all running timers"><span class="dot"></span>${rs.length} timers running</button>`
     :a?`<span class="pill run"><span class="dot"></span>${esc(entryTitle(a))} <b class="mono" data-start="${a.start}">${clock(Date.now()-a.start)}</b></span>`:'';
-  $('#top').innerHTML=`<h1>${TITLE[S.view]}</h1>${a?`${pill}<button class="btn start pause" data-act="stop">${rs.length>1?'Pause all':'Pause'}</button>${rs.length<max?'<button class="btn pri start" data-act="quickstart">Start another</button>':''}`
+  const nb=unreadNotifs();
+  $('#top').innerHTML=`<h1>${TITLE[S.view]}</h1><button class="bell" data-act="notifs" aria-label="Notifications${nb?', '+nb+' unread':''}">${BELL}${nb?`<span class="n">${cap99(nb)}</span>`:''}</button>${a?`${pill}<button class="btn start pause" data-act="stop">${rs.length>1?'Pause all':'Pause'}</button>${rs.length<max?'<button class="btn pri start" data-act="quickstart">Start another</button>':''}`
      :(resume || (P(S.user).member||mineOpen?`${pwPill}<button class="btn pri start" data-act="quickstart">Start timer</button>`:pwPill))}
    ${LIVE?'':`<label>Viewing as <select id="who">${people.filter(p=>p.on).map(p=>`<option value="${p.id}" ${p.id===S.user?'selected':''}>${esc(p.name)}</option>`).join('')}</select></label>`}`;
 }
 function renderDrawer(){
   const o=$('#overlay'); if(S.open===null){ o.innerHTML=''; return; }
   if (S.open==='sheet'){ o.innerHTML=sheetHTML(); return; }
+  if (S.open==='notifs'){ o.innerHTML=notifsHTML(); return; }
   if (S.open==='quickstart'){
     const pz=pausedWork(S.user), pzGen=pz.filter(x=>x.kind==='general'), pzOf=t=>pz.find(x=>x.kind==='task'&&x.task===t.id);
     // Paused tasks first: coming back, that is nearly always what you want.
@@ -1187,7 +1277,7 @@ function renderDrawer(){
     <div class="sec"><h3>Time entries</h3>${ents.length?ents.map(e=>`<div class="li">${av(e.person)}<div class="grow">${dayLbl(e.start)} ${tm(e.start)} to ${e.live?'now':tm(e.end)}</div><span class="mono">${h(emin(e))}</span></div>`).join(''):'<p class="muted" style="margin:0">No time logged yet.</p>'}</div>
   </div></div>`;
 }
-function render(){ if(!navOk([S.view])) S.view='dashboard'; if(!visChannels().some(c=>c[0]===S.channel)) S.channel='general'; renderSide(); renderTop(); const m=$('#main'); m.innerHTML=views[S.view](); if(S.view==='docs') loadDocBody(); renderDrawer(); if(S.view==='chat'){const b=$('#msgs'); b&&(b.scrollTop=b.scrollHeight);} }
+function render(){ if(!navOk([S.view])) S.view='dashboard'; if(!visChannels().some(c=>c[0]===S.channel)) S.channel='general'; if(S.view==='chat') markChannelRead(S.channel); renderSide(); renderTop(); const m=$('#main'); m.innerHTML=views[S.view](); if(S.view==='docs') loadDocBody(); renderDrawer(); if(S.view==='chat'){const b=$('#msgs'); b&&(b.scrollTop=b.scrollHeight);} }
 
 /* ---------- Sign-in (session is remembered when storage is available) ---------- */
 function showSignin(){
@@ -1246,6 +1336,11 @@ document.addEventListener('click', e=>{
   else if(a==='rtab'){ S.reportTab=id; render(); }
   else if(a==='chan'){ S.channel=id; render(); }
   else if(a==='send'){ sendMsg(); }
+  else if(a==='mpick'){ pickMention(id); }
+  else if(a==='notifs'){ S.open='notifs'; renderDrawer(); }
+  else if(a==='opennotif'){ openNotif(isNaN(+id)||/^n/.test(id)?id:+id); }
+  else if(a==='notifsread'){ markAllNotifsRead(); renderDrawer(); renderTop(); renderSide(); }
+  else if(a==='deskon'){ try{ Notification.requestPermission().then(()=>renderDrawer()); }catch(err){} }
   else if(a==='copyreport'){ const txt=reportText(); try{ navigator.clipboard.writeText(txt).then(()=>toast('Report copied.'),()=>toast('Copy was blocked here.')); }catch(err){ toast('Copy was blocked here.'); } }
   else if(a==='signout'){ signOut(); }
   else if(a==='opendoc'){ openDoc(id); }
@@ -1275,6 +1370,7 @@ document.addEventListener('change', e=>{
   }
 });
 document.addEventListener('input', e=>{
+  if(e.target.id==='msgIn'){ renderMbox(); }
   if(e.target.id==='docQ'){ S.docQ=e.target.value; const m=$('#docmain'); if(m){ m.innerHTML=docMain(); loadDocBody(); } }
   const f=e.target.dataset&&e.target.dataset.f; if(f) setPath(draft(),f,e.target.type==='checkbox'?e.target.checked:e.target.value);
 });
@@ -1283,7 +1379,7 @@ document.addEventListener('change', e=>{
   if(f&&/\.blocked$/.test(f)){ setPath(draft(),f,e.target.checked); const m=$('#main'), st=m.scrollTop; m.innerHTML=views.log(); m.scrollTop=st; }
   if(e.target.id==='frange'){ S.fRange=e.target.value; S.exec=null; render(); }
 });
-document.addEventListener('keydown', e=>{ if(e.target.id==='npName'&&e.key==='Enter'){ e.preventDefault(); createProject(); return; } if(e.target.id==='msgIn' && e.key==='Enter'){ e.preventDefault(); sendMsg(); } if(e.key==='Escape' && S.open!==null){ S.open=null; renderDrawer(); } });
+document.addEventListener('keydown', e=>{ if(e.target.id==='npName'&&e.key==='Enter'){ e.preventDefault(); createProject(); return; } if(e.target.id==='msgIn' && S.mbox && ['ArrowDown','ArrowUp','Enter','Tab','Escape'].includes(e.key)){ e.preventDefault(); const n=S.mbox.list.length; if(e.key==='ArrowDown') S.mbox.sel=(S.mbox.sel+1)%n; else if(e.key==='ArrowUp') S.mbox.sel=(S.mbox.sel+n-1)%n; else if(e.key==='Escape'){ S.mbox=null; $('#mbox').innerHTML=''; return; } else { pickMention(S.mbox.list[S.mbox.sel].id); return; } renderMbox(); return; } if(e.target.id==='msgIn' && e.key==='Enter'){ e.preventDefault(); sendMsg(); } if(e.key==='Escape' && S.open!==null){ S.open=null; renderDrawer(); } });
 document.addEventListener('submit', e=>{
   if(e.target.id==='newform'){ e.preventDefault();
     const title=$('#nt').value.trim(); if(!title) return;
@@ -1292,7 +1388,10 @@ document.addEventListener('submit', e=>{
 });
 function sendMsg(){
   const i=$('#msgIn'); const x=i.value.trim(); if(!x) return;
-  S.msgs.push({ch:S.channel,who:S.user,t:tm(Date.now()),x}); i.value='';
+  const mentions=mentionsIn(x), m={id:'m'+(++S.seq),ch:S.channel,who:S.user,t:tm(Date.now()),at:Date.now(),x,mentions};
+  S.msgs.push(m); i.value=''; S.mentionPick.clear(); const mb=$('#mbox'); if(mb) mb.innerHTML=''; S.mbox=null;
+  mentions.filter(id=>channelMembers(S.channel).some(p=>p.id===id)).forEach(id=>S.notifs.unshift({id:'n'+(++S.seq),user:id,actor:S.user,channel:S.channel,msg:m.id,excerpt:x.slice(0,160),when:tm(Date.now()),read:false}));
+  if(mentions.length) toast('Sent. '+mentions.map(id=>P(id).name).join(', ')+(mentions.length===1?' was':' were')+' notified.');
   const b=$('#msgs'); b.innerHTML=msgList(); b.scrollTop=b.scrollHeight;
 }
 setInterval(()=>{ document.querySelectorAll('[data-start]').forEach(el=>{ el.textContent=clock(Date.now()-(+el.dataset.start)); }); },1000);
