@@ -70,8 +70,10 @@ t2 = q("insert into tasks(project_id,title,assignee_id,created_by) values (%s,'A
 t3 = q("insert into tasks(project_id,title,assignee_id,created_by) values (%s,'Report',%s,%s) returning id",(str(pid),str(aarya),str(sumit)))[0][0]
 as_user(aarya)
 check("member cannot add tasks", lambda: q("insert into tasks(project_id,title,created_by) values (%s,'Z',%s)",(str(pid),str(aarya))), "row-level security")
-check("member cannot change priority", lambda: q("update tasks set priority='urgent' where id=%s",(str(t2),)), "cannot change priority")
-check("member cannot reassign", lambda: q("update tasks set assignee_id=%s where id=%s",(str(ayush),str(t2))), "cannot reassign")
+# Tasks are open to everyone on the project (migration 20261201120000): any member may edit them.
+check("member can change priority", lambda: q("update tasks set priority='urgent' where id=%s",(str(t2),)))
+check("member can reassign", lambda: q("update tasks set assignee_id=%s where id=%s",(str(ayush),str(t2))))
+q("update tasks set priority='medium', assignee_id=%s where id=%s",(str(aarya),str(t2)))   # put it back for the checks below
 # Dependencies: any member can add
 check("member can add a dependency", lambda: q("insert into task_dependencies(task_id,depends_on_id) values (%s,%s)",(str(t2),str(t1))))
 check("dependency loop is refused", lambda: q("insert into task_dependencies(task_id,depends_on_id) values (%s,%s)",(str(t1),str(t2))), "loop")

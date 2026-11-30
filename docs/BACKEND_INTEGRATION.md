@@ -1,6 +1,6 @@
 # Wiring the front-end to Supabase
 
-**Status: implemented in `team/backend.js`.** The table below is the map it follows. Status changes on tasks go through `start_timer`, `complete_task` and `reopen_task`; direct edits are limited to title, description, estimate, priority, due date and assignee.
+**Status: implemented in `team/backend.js`.** The table below is the map it follows. Status changes on tasks go through `start_timer`, `complete_task` and `reopen_task`; direct edits are limited to title, description, estimate, priority, due date and assignee. Since migration `20261201120000_anyone_can_edit_tasks.sql`, every member who can see a project may edit, complete, reopen and delete its tasks; only creating one still needs the `addTask` permission.
 
 The demo keeps everything in the object `S` and calls `render()`. Replace the in-memory seeds with queries, and each action with the call below. Use `@supabase/supabase-js` (CDN) with the project URL and publishable key. Keep the session persistent (default) for "stay logged in".
 
@@ -12,6 +12,8 @@ The demo keeps everything in the object `S` and calls `render()`. Replace the in
 | createProject | `from('projects').insert({name,description,created_by:uid})` |
 | Add task, CSV sheet import | `from('tasks').insert([...])` (validate rows in the browser first) |
 | Priority / due / reassign | `from('tasks').update({...}).eq('id',id)` |
+| renameTask / setEst | `from('tasks').update({title}/{est_hours}).eq('id',id)` |
+| deleteTask | `from('tasks').delete().eq('id',id)` (time entries and dependency links go with it) |
 | addDep / remove dep | `from('task_dependencies').insert/delete` (loop error is returned as a message) |
 | startTimer | `rpc('start_timer',{p_task})` |
 | stopTimer | `rpc('stop_timer')` |
