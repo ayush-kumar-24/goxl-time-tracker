@@ -159,6 +159,8 @@ td.wrapc{white-space:normal;min-width:160px;max-width:240px}
 .mtext p{margin:2px 0 0}
 .mtext p+p,.mtext ul+p,.mtext ol+p,.mtext p+ul,.mtext p+ol{margin-top:8px}
 .mtext ul,.mtext ol{margin:4px 0 0;padding-left:20px}
+.mtext li ul{margin:2px 0 4px;padding-left:18px;list-style:disc}
+.mtext li{margin:2px 0}
 .mtext li{margin:2px 0}
 .mtext .mh{font-weight:600;color:var(--ink);margin-top:10px}
 .mtext code{font-family:var(--mono);font-size:12px;background:var(--soft);border-radius:4px;padding:1px 4px}
@@ -1303,11 +1305,15 @@ function fmtMsg(raw, ids){
       .replace(/(https?:\/\/[^\s<"]+[^\s<".,;:!?)\]'])/g, '<a href="$1" target="_blank" rel="noopener noreferrer">$1</a>'); };
   const out = []; let para = [], list = null;
   const flushPara = () => { if (para.length) out.push('<p>' + para.join('<br>') + '</p>'); para = []; };
-  const flushList = () => { if (list) out.push(`<${list.tag}>${list.items.map(x => '<li>' + x + '</li>').join('')}</${list.tag}>`); list = null; };
+  // Lists keep the numbers as written, and bullets under a numbered point nest inside it.
+  const flushList = () => { if (list) out.push(`<${list.tag}>${list.items.map(x => `<li${x.n != null ? ` value="${x.n}"` : ''}>${x.h}${x.sub.length ? '<ul>' + x.sub.map(y => '<li>' + y + '</li>').join('') + '</ul>' : ''}</li>`).join('')}</${list.tag}>`); list = null; };
   String(raw).replace(/\r\n?/g, '\n').split('\n').forEach(line => {
-    const t = line.trim(), bul = /^[-*•]\s+(.*)$/.exec(t), num = /^\d+[.)]\s+(.*)$/.exec(t), head = /^#{1,3}\s+(.*)$/.exec(t);
-    if (!t){ flushPara(); flushList(); return; }
-    if (bul || num){ flushPara(); const tag = bul ? 'ul' : 'ol'; if (!list || list.tag !== tag){ flushList(); list = {tag, items: []}; } list.items.push(inline((bul || num)[1])); return; }
+    const t = line.trim(), bul = /^[-*•]\s+(.*)$/.exec(t), num = /^(\d+)[.)]\s+(.*)$/.exec(t), head = /^#{1,3}\s+(.*)$/.exec(t), indented = /^\s{2,}/.test(line);
+    if (!t){ flushPara(); if (list) list.gap = true; return; }
+    if (num){ flushPara(); if (!list || list.tag !== 'ol'){ flushList(); list = {tag: 'ol', items: []}; } list.items.push({h: inline(num[2]), n: +num[1], sub: []}); list.gap = false; return; }
+    if (bul){ flushPara();
+      if (list && list.tag === 'ol' && list.items.length && (!list.gap || indented)){ list.items[list.items.length - 1].sub.push(inline(bul[1])); return; }
+      if (!list || list.tag !== 'ul'){ flushList(); list = {tag: 'ul', items: []}; } list.items.push({h: inline(bul[1]), sub: []}); list.gap = false; return; }
     flushList();
     if (head){ flushPara(); out.push('<p class="mh">' + inline(head[1]) + '</p>'); return; }
     para.push(inline(t));
