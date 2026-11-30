@@ -56,6 +56,16 @@ fresh goxl_test_docs; migrate goxl_test_docs
 python3 tests/run_docs_tests.py "$(dsn goxl_test_docs)" || rc=1
 dropdb --if-exists goxl_test_docs
 
+echo; echo "== Mentions and notifications =="
+fresh goxl_test_mentions; migrate goxl_test_mentions
+python3 tests/run_mentions_tests.py "$(dsn goxl_test_mentions)" || rc=1
+dropdb --if-exists goxl_test_mentions
+
+echo; echo "== Editing and deleting messages, presence =="
+fresh goxl_test_chatedit; migrate goxl_test_chatedit
+python3 tests/run_chat_edit_tests.py "$(dsn goxl_test_chatedit)" || rc=1
+dropdb --if-exists goxl_test_chatedit
+
 echo; echo "== Migrations can be applied twice without error =="
 migrate goxl_test_fixed && echo "PASS migration is re-runnable" || { echo "FAIL migration is not re-runnable"; rc=1; }
 

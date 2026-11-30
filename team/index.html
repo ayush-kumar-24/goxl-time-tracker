@@ -155,8 +155,52 @@ td.wrapc{white-space:normal;min-width:160px;max-width:240px}
 .msg{display:flex;gap:10px}
 .msg .t{font-size:11px;color:var(--muted);margin-left:6px;font-weight:400;font-family:var(--mono)}
 .msg p{margin:2px 0 0;max-width:70ch;overflow-wrap:anywhere}
-.compose{display:flex;gap:8px;padding:12px;border-top:1px solid var(--line)}
-.compose input{flex:1}
+.mtext{max-width:72ch;overflow-wrap:anywhere;line-height:1.55}
+.mtext p{margin:2px 0 0}
+.mtext p+p,.mtext ul+p,.mtext ol+p,.mtext p+ul,.mtext p+ol{margin-top:8px}
+.mtext ul,.mtext ol{margin:4px 0 0;padding-left:20px}
+.mtext li{margin:2px 0}
+.mtext .mh{font-weight:600;color:var(--ink);margin-top:10px}
+.mtext code{font-family:var(--mono);font-size:12px;background:var(--soft);border-radius:4px;padding:1px 4px}
+.mtext a{color:var(--forest-mid);text-decoration:underline}
+.mtext.clamp{max-height:15em;overflow:hidden;-webkit-mask-image:linear-gradient(#000 70%,transparent);mask-image:linear-gradient(#000 70%,transparent)}
+.more{background:none;border:0;padding:0;margin-top:4px;color:var(--forest-mid);font-weight:600;cursor:pointer;font-size:12.5px}
+.msg{position:relative}
+.msg .grow{flex:1;min-width:0}
+.mact{position:absolute;top:-4px;right:0;display:flex;gap:4px;opacity:0;transition:opacity .12s}
+.msg:hover .mact,.msg:focus-within .mact{opacity:1}
+@media (hover:none){.mact{opacity:1}}
+.mact button{background:var(--panel);border:1px solid var(--line);border-radius:var(--r);padding:2px 8px;font-size:11.5px;cursor:pointer;color:var(--muted)}
+.mact button:hover{border-color:var(--forest-mid);color:var(--ink)}
+.mact button.del:hover{color:var(--bad);border-color:var(--bad)}
+.msg .ed{font-size:11px;color:var(--muted);margin-left:6px}
+.medit textarea{width:100%;min-height:70px;margin-top:4px}
+.av{position:relative}
+.av.on::after{content:"";position:absolute;right:-1px;bottom:-1px;width:9px;height:9px;border-radius:50%;background:#2E9E5B;border:2px solid var(--panel)}
+.online{display:flex;align-items:center;gap:8px;width:100%;background:none;border:0;color:rgba(246,247,243,.8);cursor:pointer;padding:6px 8px;border-radius:var(--r);font-size:12.5px;text-align:left}
+.online:hover{background:rgba(255,255,255,.07)}
+.online .pdot{width:8px;height:8px;border-radius:50%;background:#2E9E5B;flex:none}
+.online .faces{display:flex;margin-left:auto}
+.online .faces .av{width:20px;height:20px;font-size:8px;margin-left:-6px;border:2px solid var(--forest-deep)}
+.online .faces .av.on::after{display:none}
+.compose{display:flex;gap:8px;padding:12px;border-top:1px solid var(--line);position:relative}
+.mention{background:var(--accent-soft);color:var(--forest);font-weight:600;border-radius:4px;padding:0 3px}
+.mention.me{background:var(--lime);color:var(--forest-deep)}
+.msg.forme{background:rgba(200,230,0,.12);border-radius:var(--r);padding:6px;margin:-6px}
+.msg.flash{animation:flash 1.6s}
+@keyframes flash{0%,40%{background:rgba(200,230,0,.45)}100%{background:transparent}}
+.mbox{position:absolute;left:12px;bottom:100%;margin-bottom:4px;background:var(--panel);border:1px solid var(--line);border-radius:var(--r);box-shadow:0 6px 20px rgba(15,42,30,.15);min-width:240px;max-width:360px;z-index:5;padding:4px}
+.mbox button{display:flex;gap:8px;align-items:center;width:100%;background:none;border:0;padding:6px 8px;border-radius:var(--r);cursor:pointer;text-align:left}
+.mbox button[aria-selected="true"],.mbox button:hover{background:var(--soft)}
+.chans .cnt{float:right;font-size:10.5px;font-weight:600;background:var(--bad);color:#fff;border-radius:99px;padding:1px 7px;margin-left:6px}
+.bell{position:relative;background:none;border:1px solid var(--line);border-radius:var(--r);width:38px;height:38px;display:grid;place-items:center;cursor:pointer;color:var(--forest)}
+.bell:hover{border-color:var(--forest-mid)}
+.bell .n{position:absolute;top:-6px;right:-6px;font-size:10.5px;font-weight:600;background:var(--bad);color:#fff;border-radius:99px;padding:1px 6px;min-width:18px;text-align:center}
+.notif{display:flex;gap:10px;padding:10px;border-radius:var(--r);cursor:pointer;width:100%;background:none;border:1px solid transparent;text-align:left}
+.notif:hover{background:var(--soft)}
+.notif.unread{background:var(--accent-soft);border-color:rgba(41,88,67,.25)}
+.compose input,.compose textarea{flex:1}
+.compose textarea{resize:none;min-height:38px;max-height:200px;overflow-y:auto;line-height:1.45;padding:8px 10px}
 .shade{position:fixed;inset:0;background:rgba(15,42,30,.5);z-index:20;display:flex;justify-content:flex-end}
 .drawer{width:min(460px,100%);height:100%;background:var(--panel);padding:20px;overflow:auto;display:flex;flex-direction:column;gap:16px;border-left:1px solid var(--line)}
 .drawer h2{font-family:var(--display);font-size:16px;text-transform:none;letter-spacing:-.005em;color:var(--ink);font-weight:700}
@@ -307,6 +351,8 @@ const S = {
  ['sumit','',1,16,0,45,'Partner call']
 ].forEach((e,i)=>{ const st=WEEK0+e[2]*DAY+(e[3]*60+e[4])*MIN; S.entries.push({id:'e'+i,person:e[0],task:e[1],note:e[6]||'',start:st,end:st+e[5]*MIN}); });
 const now0 = Date.now();
+const DEMO_T0 = now0;   // sample messages count as already read when the demo opens
+S.msgs.forEach((m,i)=>{ m.id='m'+i; m.at=now0-(S.msgs.length-i)*60000; m.mentions=[]; });
 // Running timers per person, newest first. Most people run one; a few (max_parallel_timers) may run up to three.
 S.active = { ayush:[{id:'r1',task:'t6',start:now0-47*MIN}], aarya:[{id:'r2',task:'t2',start:now0-95*MIN}], savitri:[{id:'r3',task:'t3',start:now0-130*MIN}], akshat:[{id:'r4',task:'t8',start:now0-20*MIN}] };
 
@@ -350,7 +396,12 @@ const navOk = n => n[0]==='admin' ? can('manageAccess') : n[0]==='founder' ? can
 const prioChip = p => `<span class="chip ${PRIO[p].cls}">${PRIO[p].n}</span>`;
 function audit(x){ S.audit.unshift({t:Date.now(),who:S.user,x}); S.audit.length=Math.min(S.audit.length,30); }
 const initials = n => n.split(' ').map(w => w[0]).join('').slice(0,2).toUpperCase();
-const av = id => `<span class="av" style="background:${P(id).c}" title="${esc(P(id).name)}">${initials(P(id).name)}</span>`;
+// Who is online. Live: seen by the server in the last 3 minutes (the page checks in every minute). Demo: anyone with a running timer.
+const ONLINE_MS = 3 * 60 * 1000;
+const isOnline = id => !!id && (id === S.user || (LIVE ? (P(id).seen > 0 && Date.now() - P(id).seen < ONLINE_MS) : (S.active[id] || []).length > 0));
+const av = id => `<span class="av ${isOnline(id)?'on':''}" data-pid="${esc(id||'')}" style="background:${P(id).c}" title="${esc(P(id).name)}${isOnline(id)?' · online':''}">${initials(P(id).name)}</span>`;
+// Repaints only the online dots, without redrawing the page.
+function paintPresence(){ document.querySelectorAll('.av[data-pid]').forEach(el => el.classList.toggle('on', isOnline(el.dataset.pid))); const o=$('#onlineBtn'); if(o) o.outerHTML=onlineBtn(); }
 const h = m => (m/60).toFixed(1) + 'h';
 const clock = ms => { const s=Math.max(0,Math.floor(ms/1000)); return [Math.floor(s/3600),Math.floor(s%3600/60),s%60].map(n=>String(n).padStart(2,'0')).join(':'); };
 const tm = ms => new Date(ms).toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'});
@@ -686,7 +737,7 @@ function leadRow(p){
     ${pend&&can('approveLead')?`<button class="btn sm pri" data-act="leadok" data-id="${pend.id}">Approve</button><button class="btn sm" data-act="leadno" data-id="${pend.id}">Reject</button>`:''}
     ${!pend&&can('suggestLead')?`<select id="lead-${p.id}" aria-label="Suggest a lead for ${esc(p.name)}"><option value="">Suggest a lead…</option>${activeMembers().filter(m=>m.id!==p.lead).map(m=>`<option value="${m.id}">${esc(m.name)}</option>`).join('')}</select><button class="btn sm" data-act="leadsuggest" data-id="${p.id}">Suggest</button>`:''}</div>`;
 }
-function sysMsg(pid,text){ S.msgs.push({ch:pid,who:S.user,t:tm(Date.now()),x:text}); }
+function sysMsg(pid,text){ S.msgs.push({id:'m'+(++S.seq),ch:pid,who:S.user,t:tm(Date.now()),at:Date.now(),x:text,mentions:[]}); }
 function suggestLead(pid,nid){
   if(!can('suggestLead')) return toast('Your role cannot suggest a project lead.');
   if(S.leadReqs.some(r=>r.project===pid&&r.status==='pending')) return toast('A suggestion is already waiting for approval.');
@@ -1180,23 +1231,137 @@ views.reports = () => {
   <div class="card" style="margin-top:16px"><h2>Needs attention</h2>${S.tasks.filter(blocked).map(t=>`<div class="li"><div class="grow"><b>${esc(t.title)}</b><div class="muted">${esc(P(t.who).name)} is waiting on ${openDeps(t).map(d=>esc(d.title)+' ('+esc(P(d.who).name.split(' ')[0])+')').join(', ')}</div></div></div>`).join('') || '<p class="muted">No blocked tasks.</p>'}</div>`;
 };
 
+/* ---------- Chat: unread messages, @mentions and the notification bell ---------- */
+S.notifs = []; S.readsBy = {}; S.reads = {}; S.mentionPick = new Set(); S.mbox = null;
+const cap99 = n => n > 99 ? '99+' : String(n);
+const chanName = ch => (S.channels.find(c => c[0] === ch) || [0, ch])[1];
+// When I last read a channel. Live: from the database; demo: per person, starting at page load.
+const lastRead = ch => LIVE ? (S.reads[ch] || 0) : ((S.readsBy[S.user] || {})[ch] || DEMO_T0);
+const unreadIn = ch => S.msgs.filter(m => m.ch === ch && m.who !== S.user && (m.at || 0) > lastRead(ch)).length;
+const unreadTotal = () => visChannels().reduce((a, [id]) => a + unreadIn(id), 0);
+const myNotifs = () => S.notifs.filter(n => !n.user || n.user === S.user);   // live rows are already only mine
+const unreadNotifs = () => myNotifs().filter(n => !n.read).length;
+// Saving "read up to" for a channel. Live mode stores it in the database.
+let persistRead = (ch, at) => { (S.readsBy[S.user] = S.readsBy[S.user] || {})[ch] = at; };
+function markChannelRead(ch){ if (!unreadIn(ch)) return; const last = S.msgs.filter(m => m.ch === ch).reduce((a, m) => Math.max(a, m.at || 0), 0); persistRead(ch, last); }
+// People who can see a channel, and so can be mentioned in it.
+const channelMembers = ch => people.filter(p => p.on && p.id !== S.user && (ch === 'general' || visIds(p.id).includes(ch)));
+// Message text: line breaks and paragraphs are kept, with light formatting:
+// **bold**, *italic*, `code`, "- " or "1. " lists, "# " headings and links. Everything is escaped first.
+S.expanded = new Set();
+function fmtMsg(raw, ids){
+  const inline = t => { let x = esc(t);
+    ids.forEach(id => { const tag = esc('@' + P(id).name); x = x.split(tag).join(`<span class="mention ${id === S.user ? 'me' : ''}">${tag}</span>`); });
+    return x.replace(/`([^`\n]+)`/g, '<code>$1</code>')
+      .replace(/\*\*([^*\n]+)\*\*/g, '<b>$1</b>')
+      .replace(/(^|[\s(])\*([^*\s][^*\n]*)\*(?=[\s).,!?:;]|$)/g, '$1<i>$2</i>')
+      .replace(/(https?:\/\/[^\s<"]+[^\s<".,;:!?)\]'])/g, '<a href="$1" target="_blank" rel="noopener noreferrer">$1</a>'); };
+  const out = []; let para = [], list = null;
+  const flushPara = () => { if (para.length) out.push('<p>' + para.join('<br>') + '</p>'); para = []; };
+  const flushList = () => { if (list) out.push(`<${list.tag}>${list.items.map(x => '<li>' + x + '</li>').join('')}</${list.tag}>`); list = null; };
+  String(raw).replace(/\r\n?/g, '\n').split('\n').forEach(line => {
+    const t = line.trim(), bul = /^[-*•]\s+(.*)$/.exec(t), num = /^\d+[.)]\s+(.*)$/.exec(t), head = /^#{1,3}\s+(.*)$/.exec(t);
+    if (!t){ flushPara(); flushList(); return; }
+    if (bul || num){ flushPara(); const tag = bul ? 'ul' : 'ol'; if (!list || list.tag !== tag){ flushList(); list = {tag, items: []}; } list.items.push(inline((bul || num)[1])); return; }
+    flushList();
+    if (head){ flushPara(); out.push('<p class="mh">' + inline(head[1]) + '</p>'); return; }
+    para.push(inline(t));
+  });
+  flushPara(); flushList();
+  return out.join('');
+}
+function msgHTML(m){
+  const ids = (m.mentions || []).filter(id => people.some(p => p.id === id)).sort((a, b) => P(b).name.length - P(a).name.length);
+  const key = String(m.id || ''), long = m.x.length > 700 || m.x.split('\n').length > 12, open = S.expanded.has(key);
+  const mine = m.who === S.user, canDel = mine || P(S.user).rk === 'super_admin', editing = S.editing === key;
+  const acts = !editing && (mine || canDel) && m.id ? `<span class="mact">${mine?`<button data-act="msgedit" data-id="${esc(key)}" aria-label="Edit message">Edit</button>`:''}<button class="del" data-act="msgdel" data-id="${esc(key)}" aria-label="Delete message">Delete</button></span>` : '';
+  const body = editing
+    ? `<div class="medit"><textarea id="msgEdit" maxlength="${MAX_MSG}" aria-label="Edit message">${esc(m.x)}</textarea><div style="display:flex;gap:8px;margin-top:6px"><button class="btn pri sm" data-act="msgsave" data-id="${esc(key)}">Save</button><button class="btn sm" data-act="msgcancel">Cancel</button><span class="muted" style="font-size:12px;align-self:center">Enter to save · Shift+Enter for a new line · Esc to cancel</span></div></div>`
+    : `<div class="mtext ${long && !open ? 'clamp' : ''}">${fmtMsg(m.x, ids)}</div>${long ? `<button class="more" data-act="msgmore" data-id="${esc(key)}">${open ? 'Show less' : 'Show more'}</button>` : ''}`;
+  return `<div class="msg ${ids.includes(S.user) ? 'forme' : ''}" data-mid="${esc(key)}">${av(m.who)}<div class="grow"><b>${esc(P(m.who).name)}</b><span class="t">${esc(m.t)}</span>${m.edited?'<span class="ed">(edited)</span>':''}${body}</div>${acts}</div>`;
+}
+S.editing = null;
+// Editing and deleting messages. Live mode replaces both with database calls.
+let saveMsgEdit = (id, text) => { const m = S.msgs.find(x => String(x.id) === String(id)); if (!m) return; if (text !== m.x){ m.x = text; m.edited = true; } S.editing = null; toast('Message updated.'); refreshMsgs(); };
+let deleteMsg = id => { S.msgs = S.msgs.filter(x => String(x.id) !== String(id)); S.notifs = S.notifs.filter(n => String(n.msg) !== String(id)); toast('Message deleted.'); refreshMsgs(); renderSide(); renderTop(); };
+function refreshMsgs(keepScroll){ const b=$('#msgs'); if(!b) return; const st=b.scrollTop, atEnd=b.scrollHeight-b.scrollTop-b.clientHeight<40; b.innerHTML=msgList(); b.scrollTop=keepScroll||!atEnd?st:b.scrollHeight; }
 function msgList(){
   const ms=S.msgs.filter(m=>m.ch===S.channel);
-  return ms.map(m=>`<div class="msg">${av(m.who)}<div><b>${esc(P(m.who).name)}</b><span class="t">${esc(m.t)}</span><p>${esc(m.x)}</p></div></div>`).join('') || '<p class="muted">No messages yet.</p>';
+  return ms.map(msgHTML).join('') || '<p class="muted">No messages yet.</p>';
 }
-views.chat = () => `<div class="chat"><div class="card chans" style="padding:8px">${visChannels().map(([id,n])=>`<button data-act="chan" data-id="${id}" aria-current="${S.channel===id}"># ${esc(n)}</button>`).join('')}</div>
-  <div class="card room"><div class="msgs" id="msgs">${msgList()}</div><div class="compose"><input type="text" id="msgIn" placeholder="Message #${esc(LIVE?(S.channels.find(c=>c[0]===S.channel)||[0,S.channel])[1]:S.channel)}" aria-label="Message"><button class="btn pri" data-act="send">Send</button></div></div></div>`;
+views.chat = () => `<div class="chat"><div class="card chans" style="padding:8px">${visChannels().map(([id,n])=>{ const u=id===S.channel?0:unreadIn(id); return `<button data-act="chan" data-id="${id}" aria-current="${S.channel===id}"># ${esc(n)}${u?`<span class="cnt" aria-label="${u} unread">${cap99(u)}</span>`:''}</button>`; }).join('')}</div>
+  <div class="card room"><div class="msgs" id="msgs">${msgList()}</div><div class="compose"><div id="mbox"></div><textarea id="msgIn" rows="1" autocomplete="off" placeholder="Message #${esc(LIVE?chanName(S.channel):S.channel)}  (Shift+Enter for a new line)" aria-label="Message"></textarea><button class="btn pri" data-act="send">Send</button></div></div></div>`;
+// The @mention picker under the message box.
+function mentionQuery(){ const i=$('#msgIn'); if(!i) return null; const before=i.value.slice(0, i.selectionStart); const m=/(^|\s)@([^\s@]{0,30})$/.exec(before); return m ? {q:m[2].toLowerCase(), start:before.length-m[2].length-1} : null; }
+function renderMbox(){
+  const box=$('#mbox'); if(!box) return; const mq=mentionQuery();
+  const list = mq ? channelMembers(S.channel).filter(p => p.name.toLowerCase().split(/\s+/).some(w => w.startsWith(mq.q)) || p.name.toLowerCase().startsWith(mq.q)).slice(0, 6) : [];
+  if(!list.length){ box.innerHTML=''; S.mbox=null; return; }
+  S.mbox = {list, start:mq.start, sel:Math.min(S.mbox&&S.mbox.sel||0, list.length-1)};
+  box.innerHTML = `<div class="mbox" role="listbox" aria-label="Mention someone">${list.map((p,k)=>`<button type="button" role="option" aria-selected="${k===S.mbox.sel}" data-act="mpick" data-id="${p.id}">${av(p.id)}<span>${esc(p.name)}<br><span class="muted" style="font-size:11.5px">${esc(p.role||'')}</span></span></button>`).join('')}</div>`;
+}
+function pickMention(pid){
+  const i=$('#msgIn'); if(!i||!S.mbox) return; const name='@'+P(pid).name+' ';
+  const end=i.selectionStart; i.value=i.value.slice(0,S.mbox.start)+name+i.value.slice(end);
+  const pos=S.mbox.start+name.length; i.setSelectionRange(pos,pos); S.mentionPick.add(pid); S.mbox=null; $('#mbox').innerHTML=''; i.focus();
+}
+const mentionsIn = text => [...S.mentionPick].filter(id => text.includes('@' + P(id).name));
+// Desktop alerts: only after the person turns them on, and only for things that need them.
+const canDesktop = () => typeof Notification !== 'undefined';
+function desktopNotify(title, body, go){
+  try { if (!canDesktop() || Notification.permission !== 'granted') return;
+    const n = new Notification(title, { body, tag: 'goxl-' + title, icon: LOGO }); n.onclick = () => { window.focus(); if (go) go(); n.close(); }; } catch (e) {}
+}
+// Called with what arrived since the last check (live mode).
+function alertArrivals(newMsgs, newNotifs){
+  const goChan = ch => () => { S.view='chat'; S.channel=ch; render(); };
+  newNotifs.forEach(n => { toast(P(n.actor).name + ' mentioned you in #' + chanName(n.channel) + '.'); desktopNotify(P(n.actor).name + ' mentioned you in #' + chanName(n.channel), n.excerpt, () => openNotif(n.id)); });
+  const mentioned = new Set(newNotifs.map(n => n.msg));
+  const others = newMsgs.filter(m => !mentioned.has(m.id) && !(S.view === 'chat' && m.ch === S.channel && !document.hidden));
+  if (!others.length) return;
+  const last = others[others.length - 1];
+  if (!newNotifs.length) toast(others.length === 1 ? 'New message from ' + P(last.who).name + ' in #' + chanName(last.ch) + '.' : others.length + ' new messages.');
+  if (document.hidden) desktopNotify(others.length === 1 ? P(last.who).name + ' in #' + chanName(last.ch) : others.length + ' new messages', others.length === 1 ? last.x : 'Latest from ' + P(last.who).name + ' in #' + chanName(last.ch), goChan(last.ch));
+}
+let markNotifRead = id => { const n = S.notifs.find(x => x.id === id); if (n) n.read = true; };
+let markAllNotifsRead = () => { myNotifs().forEach(n => { n.read = true; }); };
+function openNotif(id){
+  const n = myNotifs().find(x => x.id === id); if (!n) return;
+  if (!n.read) markNotifRead(id);
+  n.read = true; S.open = null; S.view = 'chat'; S.channel = n.channel; render();
+  const el = document.querySelector(`#msgs [data-mid="${CSS.escape(String(n.msg))}"]`); if (el) { el.scrollIntoView({block:'center'}); el.classList.add('flash'); }
+}
+function notifsHTML(){
+  const list = myNotifs(), unread = list.filter(n => !n.read).length;
+  const desk = !canDesktop() ? '' : Notification.permission === 'granted' ? '<p class="muted" style="margin:0">Desktop alerts are on.</p>'
+    : Notification.permission === 'denied' ? '<p class="muted" style="margin:0">Desktop alerts are blocked in your browser settings for this site.</p>'
+    : '<button class="btn sm" data-act="deskon" style="align-self:flex-start">Turn on desktop alerts</button>';
+  return `<div class="shade" data-act="close"><div class="drawer"><div style="display:flex;justify-content:space-between;gap:12px"><h2>Notifications</h2><button class="btn sm" data-act="close">Close</button></div>
+    <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">${unread?'<button class="btn sm" data-act="notifsread">Mark all as read</button>':''}${desk}</div>
+    <div class="list">${list.length ? list.map(n => `<button class="notif ${n.read?'':'unread'}" data-act="opennotif" data-id="${esc(String(n.id))}">${av(n.actor)}<span class="grow"><b>${esc(P(n.actor).name)}</b> mentioned you in <b>#${esc(chanName(n.channel))}</b><br><span class="muted">${esc(clip(n.excerpt, 140))}</span><br><span class="muted" style="font-size:11.5px">${esc(n.when || '')}</span></span></button>`).join('') : '<p class="muted" style="margin:0">No notifications yet. When someone mentions you with @ in chat, it shows here.</p>'}</div></div></div>`;
+}
+const BELL = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 8a6 6 0 1 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>';
 
 /* ---------- Shell ---------- */
 // GoXL logo, stored in the page so it shows wherever the page is opened from. Source file: team/logo.png
 const LOGO = 'data:image/png;base64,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';
 const NAV=[['dashboard','Overview'],['tasks','Tasks'],['time','Time'],['projects','Projects'],['log','Daily log'],['founder','Founder dashboard'],['docs','Docs'],['reports','Reports'],['chat','Team chat'],['admin','Admin']];
 const TITLE={dashboard:'Team overview',tasks:'Task board',time:'Time tracking',projects:'Project contribution',docs:'Document manager',reports:'Reports',chat:'Team chat',admin:'Super admin panel',log:'Daily log',founder:'Founder dashboard'};
+const onlinePeople = () => people.filter(p => p.on && isOnline(p.id));
+function onlineBtn(){ const on=onlinePeople(); return `<button class="online" id="onlineBtn" data-act="people" aria-label="${on.length} online. See who is online"><span class="pdot"></span><span>${on.length} online</span><span class="faces">${on.slice(0,4).map(p=>av(p.id)).join('')}</span></button>`; }
+const agoTxt = ms => { const m=Math.round((Date.now()-ms)/60000); return m<1?'just now':m<60?m+' min ago':m<1440?Math.round(m/60)+' h ago':Math.round(m/1440)+' d ago'; };
+function peopleHTML(){
+  const all=people.filter(p=>p.on).sort((a,b)=>(isOnline(b.id)-isOnline(a.id))||a.name.localeCompare(b.name)), on=all.filter(p=>isOnline(p.id));
+  return `<div class="shade" data-act="close"><div class="drawer"><div style="display:flex;justify-content:space-between;gap:12px"><h2>Who is online</h2><button class="btn sm" data-act="close">Close</button></div>
+    <p class="muted" style="margin:0">${on.length} of ${all.length} online now.</p>
+    <div class="list">${all.map(p=>`<div class="li">${av(p.id)}<div class="grow"><div><b>${esc(p.name)}</b>${p.id===S.user?' <span class="muted">(you)</span>':''}</div><div class="muted">${esc(p.role||'')}</div></div>${isOnline(p.id)?'<span class="chip good">Online</span>':`<span class="chip">${LIVE&&p.seen?'Last seen '+agoTxt(p.seen):'Offline'}</span>`}</div>`).join('')}</div></div></div>`;
+}
 function renderSide(){
-  const me=P(S.user), bl=S.tasks.filter(blocked).length;
+  const me=P(S.user), bl=S.tasks.filter(blocked).length, waiting=unreadTotal()+unreadNotifs();
+  document.title = (waiting ? '('+cap99(waiting)+') ' : '') + 'GoXL Team Hub';
   $('#side').innerHTML=`<div class="brand"><img src="${LOGO}" width="112" height="36" alt="GoXL"><span>Team Hub</span></div>`
-   + NAV.filter(navOk).map(([id,n])=>`<button class="nav" data-act="nav" data-id="${id}" ${S.view===id?'aria-current="page"':''}><span>${n}</span>${id==='tasks'&&bl?`<span class="n">${bl}</span>`:''}</button>`).join('')
-   + `<div class="me"><div class="row">${av(me.id)}<div><b>${esc(me.name)}</b><small>${esc(me.role)}<br><b>${ROLES[me.rk]}</b></small></div></div><small>Signed in. Stays signed in on this device.</small><button class="btn sm" data-act="signout">Sign out</button></div>`;
+   + NAV.filter(navOk).map(([id,n])=>`<button class="nav" data-act="nav" data-id="${id}" ${S.view===id?'aria-current="page"':''}><span>${n}</span>${id==='tasks'&&bl?`<span class="n">${bl}</span>`:''}${id==='chat'&&unreadTotal()?`<span class="n" aria-label="unread messages">${cap99(unreadTotal())}</span>`:''}</button>`).join('')
+   + `<div style="margin-top:auto;padding-top:10px">${onlineBtn()}</div><div class="me" style="margin-top:6px"><div class="row">${av(me.id)}<div><b>${esc(me.name)}</b><small>${esc(me.role)}<br><b>${ROLES[me.rk]}</b></small></div></div><small>Signed in. Stays signed in on this device.</small><button class="btn sm" data-act="signout">Sign out</button></div>`;
 }
 function renderTop(){
   const rs=runs(S.user), a=rs[0], max=maxRuns(S.user);
@@ -1207,13 +1372,16 @@ function renderTop(){
   const resume=pz.length?`${pwPill}<button class="btn pri start" data-act="resume" data-id="${pz[0].id}" title="Carry on with ${esc(pz[0].title)}">Resume ${esc(clip(pz[0].title,26))}</button><button class="btn start" data-act="quickstart">Start something else</button>`:'';
   const pill=rs.length>1?`<button class="pill run" style="border:0;cursor:pointer" data-act="nav" data-id="time" title="See all running timers"><span class="dot"></span>${rs.length} timers running</button>`
     :a?`<span class="pill run"><span class="dot"></span>${esc(entryTitle(a))} <b class="mono" data-start="${a.start}">${clock(Date.now()-a.start)}</b></span>`:'';
-  $('#top').innerHTML=`<h1>${TITLE[S.view]}</h1>${a?`${pill}<button class="btn start pause" data-act="stop">${rs.length>1?'Pause all':'Pause'}</button>${rs.length<max?'<button class="btn pri start" data-act="quickstart">Start another</button>':''}`
+  const nb=unreadNotifs();
+  $('#top').innerHTML=`<h1>${TITLE[S.view]}</h1><button class="bell" data-act="notifs" aria-label="Notifications${nb?', '+nb+' unread':''}">${BELL}${nb?`<span class="n">${cap99(nb)}</span>`:''}</button>${a?`${pill}<button class="btn start pause" data-act="stop">${rs.length>1?'Pause all':'Pause'}</button>${rs.length<max?'<button class="btn pri start" data-act="quickstart">Start another</button>':''}`
      :(resume || (P(S.user).member||mineOpen?`${pwPill}<button class="btn pri start" data-act="quickstart">Start timer</button>`:pwPill))}
    ${LIVE?'':`<label>Viewing as <select id="who">${people.filter(p=>p.on).map(p=>`<option value="${p.id}" ${p.id===S.user?'selected':''}>${esc(p.name)}</option>`).join('')}</select></label>`}`;
 }
 function renderDrawer(){
   const o=$('#overlay'); if(S.open===null){ o.innerHTML=''; return; }
   if (S.open==='sheet'){ o.innerHTML=sheetHTML(); return; }
+  if (S.open==='notifs'){ o.innerHTML=notifsHTML(); return; }
+  if (S.open==='people'){ o.innerHTML=peopleHTML(); return; }
   if (S.open==='quickstart'){
     const pz=pausedWork(S.user), pzGen=pz.filter(x=>x.kind==='general'), pzOf=t=>pz.find(x=>x.kind==='task'&&x.task===t.id);
     // Paused tasks first: coming back, that is nearly always what you want.
@@ -1273,7 +1441,7 @@ function renderDrawer(){
     <div class="sec"><h3>Time entries</h3>${ents.length?ents.map(e=>`<div class="li">${av(e.person)}<div class="grow">${dayLbl(e.start)} ${tm(e.start)} to ${e.live?'now':tm(e.end)}</div><span class="mono">${h(emin(e))}</span></div>`).join(''):'<p class="muted" style="margin:0">No time logged yet.</p>'}</div>
   </div></div>`;
 }
-function render(){ if(!navOk([S.view])) S.view='dashboard'; if(!visChannels().some(c=>c[0]===S.channel)) S.channel='general'; renderSide(); renderTop(); const m=$('#main'); m.innerHTML=views[S.view](); if(S.view==='docs') loadDocBody(); renderDrawer(); if(S.view==='chat'){const b=$('#msgs'); b&&(b.scrollTop=b.scrollHeight);} }
+function render(){ if(!navOk([S.view])) S.view='dashboard'; if(!visChannels().some(c=>c[0]===S.channel)) S.channel='general'; if(S.view==='chat') markChannelRead(S.channel); renderSide(); renderTop(); const m=$('#main'); m.innerHTML=views[S.view](); if(S.view==='docs') loadDocBody(); renderDrawer(); if(S.view==='chat'){const b=$('#msgs'); b&&(b.scrollTop=b.scrollHeight);} }
 
 /* ---------- Sign-in (session is remembered when storage is available) ---------- */
 function showSignin(){
@@ -1337,6 +1505,17 @@ document.addEventListener('click', e=>{
   else if(a==='rtab'){ S.reportTab=id; render(); }
   else if(a==='chan'){ S.channel=id; render(); }
   else if(a==='send'){ sendMsg(); }
+  else if(a==='mpick'){ pickMention(id); }
+  else if(a==='people'){ S.open='people'; renderDrawer(); }
+  else if(a==='msgedit'){ S.editing=id; refreshMsgs(true); const t=$('#msgEdit'); if(t){ t.focus(); t.setSelectionRange(t.value.length,t.value.length); } }
+  else if(a==='msgcancel'){ S.editing=null; refreshMsgs(true); }
+  else if(a==='msgsave'){ const t=$('#msgEdit'), v=t?t.value.trim():''; if(!v) return toast('A message cannot be empty. Use Delete to remove it.'); if(v.length>MAX_MSG) return toast('That message is too long.'); saveMsgEdit(id, v); }
+  else if(a==='msgdel'){ if(confirm('Delete this message for everyone? This cannot be undone.')) deleteMsg(id); }
+  else if(a==='msgmore'){ if(S.expanded.has(id)) S.expanded.delete(id); else S.expanded.add(id); const el=document.querySelector(`#msgs [data-mid="${CSS.escape(id)}"]`), m=S.msgs.find(x=>String(x.id)===id); if(el&&m) el.outerHTML=msgHTML(m); }
+  else if(a==='notifs'){ S.open='notifs'; renderDrawer(); }
+  else if(a==='opennotif'){ openNotif(isNaN(+id)||/^n/.test(id)?id:+id); }
+  else if(a==='notifsread'){ markAllNotifsRead(); renderDrawer(); renderTop(); renderSide(); }
+  else if(a==='deskon'){ try{ Notification.requestPermission().then(()=>renderDrawer()); }catch(err){} }
   else if(a==='copyreport'){ const txt=reportText(); try{ navigator.clipboard.writeText(txt).then(()=>toast('Report copied.'),()=>toast('Copy was blocked here.')); }catch(err){ toast('Copy was blocked here.'); } }
   else if(a==='signout'){ signOut(); }
   else if(a==='opendoc'){ openDoc(id); }
@@ -1368,6 +1547,7 @@ document.addEventListener('change', e=>{
   }
 });
 document.addEventListener('input', e=>{
+  if(e.target.id==='msgIn'){ growBox(e.target); renderMbox(); }
   if(e.target.id==='docQ'){ S.docQ=e.target.value; const m=$('#docmain'); if(m){ m.innerHTML=docMain(); loadDocBody(); } }
   const f=e.target.dataset&&e.target.dataset.f; if(f) setPath(draft(),f,e.target.type==='checkbox'?e.target.checked:e.target.value);
 });
@@ -1376,7 +1556,7 @@ document.addEventListener('change', e=>{
   if(f&&/\.blocked$/.test(f)){ setPath(draft(),f,e.target.checked); const m=$('#main'), st=m.scrollTop; m.innerHTML=views.log(); m.scrollTop=st; }
   if(e.target.id==='frange'){ S.fRange=e.target.value; S.exec=null; render(); }
 });
-document.addEventListener('keydown', e=>{ if(e.target.id==='npName'&&e.key==='Enter'){ e.preventDefault(); createProject(); return; } if(e.target.id==='msgIn' && e.key==='Enter'){ e.preventDefault(); sendMsg(); } if(e.key==='Escape' && S.open!==null){ S.open=null; renderDrawer(); } });
+document.addEventListener('keydown', e=>{ if(e.target.id==='npName'&&e.key==='Enter'){ e.preventDefault(); createProject(); return; } if(e.target.id==='msgIn' && S.mbox && ['ArrowDown','ArrowUp','Enter','Tab','Escape'].includes(e.key)){ e.preventDefault(); const n=S.mbox.list.length; if(e.key==='ArrowDown') S.mbox.sel=(S.mbox.sel+1)%n; else if(e.key==='ArrowUp') S.mbox.sel=(S.mbox.sel+n-1)%n; else if(e.key==='Escape'){ S.mbox=null; $('#mbox').innerHTML=''; return; } else { pickMention(S.mbox.list[S.mbox.sel].id); return; } renderMbox(); return; } if(e.target.id==='msgIn' && e.key==='Enter' && !e.shiftKey && !e.isComposing){ e.preventDefault(); sendMsg(); } if(e.target.id==='msgEdit'){ if(e.key==='Escape'){ e.preventDefault(); e.stopPropagation(); S.editing=null; refreshMsgs(true); return; } if(e.key==='Enter' && !e.shiftKey && !e.isComposing){ e.preventDefault(); const b=document.querySelector('[data-act="msgsave"]'); if(b) b.click(); } } if(e.key==='Escape' && S.open!==null){ S.open=null; renderDrawer(); } });
 document.addEventListener('submit', e=>{
   if(e.target.id==='ltform'){ e.preventDefault();
     const day=$('#ltDay').value, at=$('#ltStart').value||'09:00';
@@ -1390,11 +1570,20 @@ document.addEventListener('submit', e=>{
     S.open=null; renderDrawer();
     if(rep) createRecurrence(Object.assign({}, f, {pattern:rep})); else createTask(f); }
 });
+// The message box grows with its text, up to a limit, then scrolls.
+function growBox(t){ t.style.height='auto'; t.style.height=Math.min(t.scrollHeight+2,200)+'px'; }
+const MAX_MSG = 4000;
 function sendMsg(){
   const i=$('#msgIn'); const x=i.value.trim(); if(!x) return;
-  S.msgs.push({ch:S.channel,who:S.user,t:tm(Date.now()),x}); i.value='';
+  if(x.length>MAX_MSG) return toast('That message is too long: '+x.length+' characters. The limit is '+MAX_MSG+'. Split it, or upload it to Docs.');
+  i.style.height='';
+  const mentions=mentionsIn(x), m={id:'m'+(++S.seq),ch:S.channel,who:S.user,t:tm(Date.now()),at:Date.now(),x,mentions};
+  S.msgs.push(m); i.value=''; S.mentionPick.clear(); const mb=$('#mbox'); if(mb) mb.innerHTML=''; S.mbox=null;
+  mentions.filter(id=>channelMembers(S.channel).some(p=>p.id===id)).forEach(id=>S.notifs.unshift({id:'n'+(++S.seq),user:id,actor:S.user,channel:S.channel,msg:m.id,excerpt:x.slice(0,160),when:tm(Date.now()),read:false}));
+  if(mentions.length) toast('Sent. '+mentions.map(id=>P(id).name).join(', ')+(mentions.length===1?' was':' were')+' notified.');
   const b=$('#msgs'); b.innerHTML=msgList(); b.scrollTop=b.scrollHeight;
 }
+setInterval(paintPresence, 30000);
 setInterval(()=>{ document.querySelectorAll('[data-start]').forEach(el=>{ el.textContent=clock(Date.now()-(+el.dataset.start)); }); },1000);
 if(!LIVE) render();   // LIVE: team/backend.js signs the person in, loads their data, then renders
 </script>
