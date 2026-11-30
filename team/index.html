@@ -23,7 +23,7 @@ html,body{height:100%;margin:0}
 body{background:var(--bg);color:var(--ink);font:13px/1.55 var(--body);letter-spacing:-.005em;-webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility}
 button,select,input,textarea{font:inherit;color:inherit}
 h1,h2,h3{font-family:var(--display);margin:0;text-wrap:balance}
-.app{display:grid;grid-template-columns:224px 1fr;grid-template-rows:minmax(0,1fr);height:100%}
+.app{display:grid;grid-template-columns:224px 1fr;grid-template-rows:minmax(0,1fr);height:100vh;height:100dvh;overflow:hidden}
 .side{background:var(--forest-deep);color:var(--bg);display:flex;flex-direction:column;padding:16px 12px;gap:2px;overflow:auto;border-right:3px solid var(--lime)}
 .brand{display:flex;flex-direction:column;align-items:flex-start;gap:4px;padding:4px 8px 18px}
 .brand img{display:block;height:36px;width:auto}
@@ -39,7 +39,7 @@ h1,h2,h3{font-family:var(--display);margin:0;text-wrap:balance}
 .me b{color:var(--bg)}
 .me .btn{background:transparent;color:var(--bg);border-color:rgba(246,247,243,.3)}
 .me .btn:hover{background:rgba(255,255,255,.08)}
-.wrap{display:flex;flex-direction:column;min-width:0;height:100%}
+.wrap{display:flex;flex-direction:column;min-width:0;min-height:0;height:100%}
 .top{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:12px 28px;background:var(--panel);border-bottom:1px solid var(--line)}
 .top h1{font-size:16px;font-weight:700;letter-spacing:-.005em;margin-right:auto}
 .top label{font-size:12px;color:var(--muted);display:flex;align-items:center;gap:8px;font-weight:500}
@@ -242,7 +242,7 @@ td.wrapc{white-space:normal;min-width:160px;max-width:240px}
 .rm{background:none;border:0;color:var(--bad);cursor:pointer;font-size:15px;padding:4px 6px;border-radius:var(--r)}
 .rm:hover{background:var(--bad-soft)}
 @media (max-width:900px){
-  .app{grid-template-columns:1fr;grid-template-rows:auto 1fr}
+  .app{grid-template-columns:1fr;grid-template-rows:auto 1fr;height:auto;min-height:100%;overflow:visible}
   .side{flex-direction:row;overflow-x:auto;padding:8px 12px;border-right:0;border-bottom:3px solid var(--lime);align-items:center}
   .brand,.me{display:none}
   .nav{width:auto;white-space:nowrap}
