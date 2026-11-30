@@ -53,3 +53,17 @@ Browser tests also need Docker and Node 18+ with Playwright.
 PGPORT=5432 supabase/local/start.sh
 node tests/e2e/roles.cjs
 ```
+
+`tests/e2e/resume.cjs` (paused work is offered again) runs against the demo alone: serve this folder
+with `team/config.js` emptied, so the page runs as the demo.
+
+```
+python3 -m http.server 8100
+```
+
+```
+node tests/e2e/resume.cjs
+```
+
+`tests/e2e/parallel.cjs` starts with the same demo checks and then needs the local stack for its
+real-sign-in half.

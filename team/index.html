@@ -291,8 +291,9 @@ const S = {
  ['aarya','t2',0,10,30,240],['aarya','t2',0,15,30,150],['savitri','t3',0,10,0,200],['savitri','t11',0,14,0,180],
  ['pranjal','t3',0,11,0,150],['pranjal','t7',0,15,0,120],['akshat','t15',0,10,0,210],['akshat','t8',0,15,0,120],['bharat','t3',0,17,0,45],
  ['sumit','t14',1,10,0,100],['ayush','t6',1,10,0,150],['aarya','t2',1,10,0,180],['savitri','t3',1,10,0,150],['savitri','t11',1,14,0,90],
- ['pranjal','t3',1,10,30,120],['pranjal','t7',1,14,0,60],['akshat','t8',1,10,0,140],['bharat','t3',1,12,0,30]
-].forEach((e,i)=>{ const st=WEEK0+e[2]*DAY+(e[3]*60+e[4])*MIN; S.entries.push({id:'e'+i,person:e[0],task:e[1],start:st,end:st+e[5]*MIN}); });
+ ['pranjal','t3',1,10,30,120],['pranjal','t7',1,14,0,60],['akshat','t8',1,10,0,140],['bharat','t3',1,12,0,30],
+ ['sumit','',1,16,0,45,'Partner call']
+].forEach((e,i)=>{ const st=WEEK0+e[2]*DAY+(e[3]*60+e[4])*MIN; S.entries.push({id:'e'+i,person:e[0],task:e[1],note:e[6]||'',start:st,end:st+e[5]*MIN}); });
 const now0 = Date.now();
 // Running timers per person, newest first. Most people run one; a few (max_parallel_timers) may run up to three.
 S.active = { ayush:[{id:'r1',task:'t6',start:now0-47*MIN}], aarya:[{id:'r2',task:'t2',start:now0-95*MIN}], savitri:[{id:'r3',task:'t3',start:now0-130*MIN}], akshat:[{id:'r4',task:'t8',start:now0-20*MIN}] };
@@ -348,6 +349,39 @@ const runOf = (pid, tid) => runs(pid).find(r => r.task === tid);
 const maxRuns = pid => Math.max(1, Math.min(3, P(pid).par || 1)); // how many timers this person may run at once
 const multiOk = pid => maxRuns(pid) > 1;
 const isRunning = tid => Object.values(S.active).some(rs => rs.some(r => r.task === tid));
+// A task somebody worked on, paused, and has not finished. Shown as "Paused" on the board.
+const isPaused = tid => { const t=T(tid); return !!t && t.status!=='done' && !isRunning(tid) && taskMin(tid) > 0; };
+/* ---------- Paused work: start again in one tap ----------
+ * Work this person started and paused and has not finished: a task they logged time on that is
+ * not marked done, or general work (a note) they were tracking. Nothing here is running now.
+ * Resuming starts a new timer on the same thing, so the time keeps adding up under it.
+ * General work has no "Mark done", so finishing such an item is remembered for this person on
+ * this device (localStorage); a task leaves the list the moment it is marked done. */
+const noteKey = n => String(n||'').trim().toLowerCase();
+const finMap = () => { try { return JSON.parse(localStorage.getItem('goxl_fin_'+S.user) || '{}') || {}; } catch(e){ return {}; } };
+function finishNote(k){ try { const m=finMap(); m[k]=Date.now(); localStorage.setItem('goxl_fin_'+S.user, JSON.stringify(m)); } catch(e){} }
+function pausedWork(pid){
+  if (!P(pid).member) return [];
+  const byTask={}, byNote={}, fin=finMap();
+  S.entries.filter(e => e.person===pid).forEach(e => {
+    if (e.task){
+      const t=T(e.task);
+      if (!t || t.status==='done' || runOf(pid,e.task) || (t.who && t.who!==pid)) return;   // done, running, or now somebody else's
+      const o = byTask[e.task] || (byTask[e.task] = {kind:'task',id:'t:'+e.task,task:e.task,min:0,at:0});
+      o.min += emin(e); o.at = Math.max(o.at, e.end);
+    } else {
+      const k=noteKey(e.note);
+      if (!k || runs(pid).some(r => !r.task && noteKey(r.note)===k)) return;                 // running again under the same note
+      const o = byNote[k] || (byNote[k] = {kind:'general',id:'n:'+k,key:k,note:String(e.note).trim(),min:0,at:0});
+      o.min += emin(e); o.at = Math.max(o.at, e.end);
+    }
+  });
+  return Object.values(byTask).concat(Object.values(byNote).filter(o => !(fin[o.key] >= o.at)))
+    .map(o => Object.assign(o, {title: o.kind==='task' ? (T(o.task)||{}).title||'' : o.note, blocked: o.kind==='task' && blocked(T(o.task))}))
+    .sort((a,b) => b.at - a.at);                                                             // the one left most recently comes first
+}
+const pausedItem = (pid, id) => pausedWork(pid).find(x => x.id === id);
+const whenLbl = ms => dayLbl(ms) + ' ' + tm(ms);
 // Totals add up every timer's own time. Timers that ran at the same time each count in full,
 // so three parallel one-hour timers add three hours to the person's total.
 const sumMin = es => es.reduce((a,e) => a + emin(e), 0);
@@ -412,6 +446,21 @@ function startTimer(pid, tid){
   S.active[pid] = [{id:'r'+(++S.seq),task:tid,start:Date.now()}].concat(runs(pid));
   if (t.status==='todo') t.status='doing';
   toast(startedMsg(pid));
+  render();
+}
+// Carries on with something that was paused: the same task, or general work under the same note.
+function resumeWork(id){
+  const x = pausedItem(S.user, id);
+  if (!x) return toast('That work is not paused any more.');
+  if (x.kind === 'task') return startTimer(S.user, x.task);
+  startGeneral(S.user, x.note);
+}
+// General work has no task to mark done, so this is how such an item leaves the list.
+function finishWork(id){
+  const x = pausedItem(S.user, id);
+  if (!x || x.kind !== 'general') return;
+  finishNote(x.key);
+  toast('"' + x.note + '" marked finished. It will not be offered again.');
   render();
 }
 function reopenTask(tid){
@@ -796,7 +845,8 @@ views.dashboard = () => {
   const E=weekEntries(), total=teamMin(E);
   const VT=visTasks(), done=VT.filter(t=>t.status==='done').length, doing=VT.filter(t=>t.status==='doing').length, bl=VT.filter(blocked);
   const act=Object.entries(S.active).filter(([p,rs])=>rs.length);
-  return `<div class="grid g4">
+  // Landing screen: anything this person paused and has not finished is the first thing they see.
+  return pausedCard(S.user)+`<div class="grid g4">
     <div class="card kpi"><b>${h(total)}</b><span>Logged this week, whole team</span></div>
     <div class="card kpi"><b>${done}/${VT.length}</b><span>Tasks done</span></div>
     <div class="card kpi"><b>${doing}</b><span>In progress now</span></div>
@@ -839,10 +889,29 @@ function card(t){
   const od=openDeps(t), run=isRunning(t.id);
   return `<button class="tcard ${blocked(t)?'blocked':''} ${t.status==='doing'?'doing':''}" data-act="open" data-id="${t.id}">
     <b>${esc(t.title)}</b>
-    <div class="meta">${prioChip(t.priority)}${projChip(t.project)}${t.due?`<span>Due ${esc(t.due.slice(5))}</span>`:''}${run?'<span class="chip acc">Timer running</span>':''}</div>
+    <div class="meta">${prioChip(t.priority)}${projChip(t.project)}${t.due?`<span>Due ${esc(t.due.slice(5))}</span>`:''}${run?'<span class="chip acc">Timer running</span>':isPaused(t.id)?'<span class="chip">Paused</span>':''}</div>
     <div class="meta">${av(t.who)}<span>${esc(P(t.who).name.split(' ')[0])}</span><span class="mono">${h(taskMin(t.id))} / ${t.est}h</span>${t.deps.length?`<span title="Depends on ${t.deps.length}">⛓ ${t.deps.length}</span>`:''}</div>
     ${od.length?`<div class="meta" style="color:var(--bad)">Waiting on ${esc(od[0].title)}${od.length>1?' +'+(od.length-1):''}</div>`:''}
   </button>`;
+}
+
+/* One row per paused thing: what it was, how much is logged, when it was left, and Resume. */
+function pausedRows(pw){
+  return pw.map(x => { const t = x.kind==='task' ? T(x.task) : null;
+    return `<div class="li" style="align-items:flex-start"><div class="grow"><div><b>${esc(x.title)}</b>${x.kind==='general'?' <span class="chip">No task</span>':''}</div>
+      <div class="meta" style="margin-top:4px">${t?prioChip(t.priority)+projChip(t.project):''}<span class="mono">${h(x.min)} logged${t?' of '+t.est+'h':''}</span><span>Paused ${esc(whenLbl(x.at))}</span></div></div>
+      ${x.blocked?`<span class="chip bad">Waiting on ${esc(openDeps(t)[0].title)}</span>`
+        :`<button class="btn pri start" data-act="resume" data-id="${x.id}">Resume</button>`}
+      ${x.kind==='task'?`<button class="btn sm" style="min-width:86px" data-act="pdone" data-id="${x.task}">Mark done</button>`
+        :`<button class="btn sm" style="min-width:86px" data-act="finishwork" data-id="${x.id}">Finished</button>`}</div>`;
+  }).join('');
+}
+function pausedCard(pid){
+  const pw = pausedWork(pid);
+  if (!pw.length) return '';
+  return `<div class="card" id="paused" style="margin-bottom:16px"><h2>Pick up where you left off <small>${pw.length} paused</small></h2>
+    <p class="muted" style="margin:0 0 10px">You started these and paused them. They stay here until the task is marked done. Resume adds to the time already logged.</p>
+    <div class="list">${pausedRows(pw)}</div></div>`;
 }
 
 views.time = () => {
@@ -851,7 +920,7 @@ views.time = () => {
   if (me.member){
     const rs=runs(me.id), a=rs[0], multi=multiOk(me.id), max=maxRuns(me.id), todays=E.filter(e=>e.person===me.id).sort((x,y)=>y.start-x.start).slice(0,8);
     const todo=S.tasks.filter(t=>t.who===me.id && t.status!=='done').sort((a,b)=>PRIO[a.priority].o-PRIO[b.priority].o);
-    mine=`<div class="grid g2">
+    mine=pausedCard(me.id)+`<div class="grid g2">
       <div class="card"><h2>${esc(me.name)}: ${multi?`timers <small>${rs.length} of ${max} running</small>`:'timer'}</h2>
         ${multi&&a?rs.map(r=>`<div class="li" style="align-items:flex-start"><div class="grow"><div class="mono" style="font-size:24px" data-start="${r.start}">${clock(Date.now()-r.start)}</div><div><b>${esc(entryTitle(r))}</b></div><div class="muted">Started ${tm(r.start)}. ${r.task?'Keeps running until you pause it or mark it done.':'General work, not on a task. Keeps running until you pause it.'}</div>
           <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:8px"><button class="btn start pause" data-act="stopone" data-id="${r.id}">Pause</button>${r.task?`<button class="btn pri" style="min-height:40px;padding:10px 18px;font-size:13.5px" data-act="done" data-id="${r.task}">Mark done</button>`:''}</div></div></div>`).join('')
@@ -966,20 +1035,27 @@ function renderSide(){
 function renderTop(){
   const rs=runs(S.user), a=rs[0], max=maxRuns(S.user);
   const mineOpen=S.tasks.filter(t=>t.who===S.user&&t.status!=='done').length;
+  // Nothing running, but something was left unfinished: offer it straight away.
+  const pw=pausedWork(S.user), pz=pw.filter(x=>!x.blocked);
+  const pwPill=pw.length?`<button class="pill" style="border:0;cursor:pointer" data-act="nav" data-id="time" title="See everything you paused">${pw.length} paused</button>`:'';
+  const resume=pz.length?`${pwPill}<button class="btn pri start" data-act="resume" data-id="${pz[0].id}" title="Carry on with ${esc(pz[0].title)}">Resume ${esc(clip(pz[0].title,26))}</button><button class="btn start" data-act="quickstart">Start something else</button>`:'';
   const pill=rs.length>1?`<button class="pill run" style="border:0;cursor:pointer" data-act="nav" data-id="time" title="See all running timers"><span class="dot"></span>${rs.length} timers running</button>`
     :a?`<span class="pill run"><span class="dot"></span>${esc(entryTitle(a))} <b class="mono" data-start="${a.start}">${clock(Date.now()-a.start)}</b></span>`:'';
-  $('#top').innerHTML=`<h1>${TITLE[S.view]}</h1>${a?`${pill}<button class="btn start pause" data-act="stop">${rs.length>1?'Pause all':'Pause'}</button>${rs.length<max?'<button class="btn pri start" data-act="quickstart">Start another</button>':''}`:(P(S.user).member||mineOpen?'<button class="btn pri start" data-act="quickstart">Start timer</button>':'')}
+  $('#top').innerHTML=`<h1>${TITLE[S.view]}</h1>${a?`${pill}<button class="btn start pause" data-act="stop">${rs.length>1?'Pause all':'Pause'}</button>${rs.length<max?'<button class="btn pri start" data-act="quickstart">Start another</button>':''}`
+     :(resume || (P(S.user).member||mineOpen?`${pwPill}<button class="btn pri start" data-act="quickstart">Start timer</button>`:pwPill))}
    ${LIVE?'':`<label>Viewing as <select id="who">${people.filter(p=>p.on).map(p=>`<option value="${p.id}" ${p.id===S.user?'selected':''}>${esc(p.name)}</option>`).join('')}</select></label>`}`;
 }
 function renderDrawer(){
   const o=$('#overlay'); if(S.open===null){ o.innerHTML=''; return; }
   if (S.open==='sheet'){ o.innerHTML=sheetHTML(); return; }
   if (S.open==='quickstart'){
-    const list=S.tasks.filter(t=>t.who===S.user&&t.status!=='done').sort((a,b)=>(blocked(a)-blocked(b))||(PRIO[a.priority].o-PRIO[b.priority].o));
+    const pz=pausedWork(S.user), pzGen=pz.filter(x=>x.kind==='general'), pzOf=t=>pz.find(x=>x.kind==='task'&&x.task===t.id);
+    // Paused tasks first: coming back, that is nearly always what you want.
+    const list=S.tasks.filter(t=>t.who===S.user&&t.status!=='done').sort((a,b)=>(blocked(a)-blocked(b))||((pzOf(b)?1:0)-(pzOf(a)?1:0))||(PRIO[a.priority].o-PRIO[b.priority].o));
     o.innerHTML=`<div class="shade" data-act="close"><div class="drawer"><div style="display:flex;justify-content:space-between;gap:12px"><h2>Start a timer</h2><button class="btn sm" data-act="close">Close</button></div>
       <p class="muted" style="margin:0">${multiOk(S.user)?`Pick a task to add a timer. You can run up to ${maxRuns(S.user)} at once (${runs(S.user).length} running now); the others keep running.`:'Pick the task you are working on. Your previous timer, if any, stops by itself.'}</p>
-      <div class="list">${list.map(t=>`<div class="li"><div class="grow"><div><b>${esc(t.title)}</b></div><div class="meta" style="margin-top:4px">${prioChip(t.priority)}${projChip(t.project)}<span>${blocked(t)?'Waiting on '+esc(openDeps(t)[0].title):h(taskMin(t.id))+' of '+t.est+'h'}</span></div></div>${blocked(t)?'<span class="chip bad">Blocked</span>':runOf(S.user,t.id)?'<span class="chip acc">Running</span>':`<button class="btn pri start" data-act="start" data-id="${t.id}">Start</button>`}</div>`).join('')||`<p class="muted" style="margin:0">A timer runs on a task assigned to you, and you have none open. ${can('addTask')?(visProjects().length?'Create a task and assign it to yourself, then start it here.':'Create a project first, then add a task for yourself.'):'Ask your Project Manager or Lead to assign you a task.'}</p>${can('addTask')?`<div style="display:flex;gap:8px">${visProjects().length?'<button class="btn pri" data-act="newtask">New task</button>':(can('addProject')?'<button class="btn pri" data-act="gonewproject">Create a project</button>':'')}</div>`:''}`}</div>
-      <div class="sec"><h3>Without a task</h3><p class="muted" style="margin:0 0 8px">For meetings, support, learning or anything that is not a task. Say what you are doing.</p>
+      <div class="list">${list.map(t=>`<div class="li"><div class="grow"><div><b>${esc(t.title)}</b></div><div class="meta" style="margin-top:4px">${prioChip(t.priority)}${projChip(t.project)}${pzOf(t)?`<span class="chip">Paused ${esc(whenLbl(pzOf(t).at))}</span>`:''}<span>${blocked(t)?'Waiting on '+esc(openDeps(t)[0].title):h(taskMin(t.id))+' of '+t.est+'h'}</span></div></div>${blocked(t)?'<span class="chip bad">Blocked</span>':runOf(S.user,t.id)?'<span class="chip acc">Running</span>':`<button class="btn pri start" data-act="start" data-id="${t.id}">${pzOf(t)?'Resume':'Start'}</button>`}</div>`).join('')||`<p class="muted" style="margin:0">A timer runs on a task assigned to you, and you have none open. ${can('addTask')?(visProjects().length?'Create a task and assign it to yourself, then start it here.':'Create a project first, then add a task for yourself.'):'Ask your Project Manager or Lead to assign you a task.'}</p>${can('addTask')?`<div style="display:flex;gap:8px">${visProjects().length?'<button class="btn pri" data-act="newtask">New task</button>':(can('addProject')?'<button class="btn pri" data-act="gonewproject">Create a project</button>':'')}</div>`:''}`}</div>
+      <div class="sec"><h3>Without a task</h3>${pzGen.length?`<p class="muted" style="margin:0 0 8px">Paused earlier, carry on:</p><div class="list" style="margin-bottom:10px">${pzGen.map(x=>`<div class="li"><div class="grow"><div><b>${esc(x.note)}</b></div><div class="meta" style="margin-top:4px"><span class="mono">${h(x.min)} logged</span><span>Paused ${esc(whenLbl(x.at))}</span></div></div><button class="btn pri start" data-act="resume" data-id="${x.id}">Resume</button><button class="btn sm" data-act="finishwork" data-id="${x.id}">Finished</button></div>`).join('')}</div>`:''}<p class="muted" style="margin:0 0 8px">For meetings, support, learning or anything that is not a task. Say what you are doing.</p>
         <form id="genform" style="display:flex;gap:8px;flex-wrap:wrap"><input type="text" id="genNote" maxlength="200" placeholder="For example, Client call" aria-label="What are you working on?" style="flex:1;min-width:180px"><button class="btn pri start" type="submit">Start</button></form></div></div></div>`;
     return;
   }
@@ -1070,6 +1146,9 @@ document.addEventListener('click', e=>{
   else if(a==='invite'){ invite(); }
   else if(a==='quickstart'){ S.open='quickstart'; renderDrawer(); }
   else if(a==='start'){ if(S.open==='quickstart') S.open=null; startTimer(S.user,id); }
+  else if(a==='resume'){ if(S.open==='quickstart') S.open=null; resumeWork(id); }
+  else if(a==='finishwork'){ finishWork(id); }
+  else if(a==='pdone'){ markDone(id); }
   else if(a==='stop'){ pauseTimer(); }
   else if(a==='stopone'){ pauseOne(id); }
   else if(a==='done'){ markDone(id); }
