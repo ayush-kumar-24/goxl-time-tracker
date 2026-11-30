@@ -46,6 +46,11 @@ fresh goxl_test_opentasks; migrate goxl_test_opentasks
 python3 tests/run_open_tasks_tests.py "$(dsn goxl_test_opentasks)" || rc=1
 dropdb --if-exists goxl_test_opentasks
 
+echo; echo "== Manual time and repeating tasks =="
+fresh goxl_test_sched; migrate goxl_test_sched
+python3 tests/run_schedule_tests.py "$(dsn goxl_test_sched)" || rc=1
+dropdb --if-exists goxl_test_sched
+
 echo; echo "== Document details =="
 fresh goxl_test_docs; migrate goxl_test_docs
 python3 tests/run_docs_tests.py "$(dsn goxl_test_docs)" || rc=1

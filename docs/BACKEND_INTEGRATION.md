@@ -14,6 +14,9 @@ The demo keeps everything in the object `S` and calls `render()`. Replace the in
 | Priority / due / reassign | `from('tasks').update({...}).eq('id',id)` |
 | renameTask / setEst | `from('tasks').update({title}/{est_hours}).eq('id',id)` |
 | deleteTask | `from('tasks').delete().eq('id',id)` (time entries and dependency links go with it) |
+| logTime | `rpc('log_time',{p_task,p_note,p_start,p_minutes})` — time worked without a timer, stored with `source='manual'` |
+| deleteEntry | `rpc('delete_time_entry',{p_entry})` — your own, finished entries only |
+| createRecurrence / stopRecurrence / deleteRecurrence | `from('task_recurrences').insert/update/delete`, then `rpc('materialise_recurring_tasks',{p_date})` |
 | addDep / remove dep | `from('task_dependencies').insert/delete` (loop error is returned as a message) |
 | startTimer | `rpc('start_timer',{p_task})` |
 | stopTimer | `rpc('stop_timer')` |

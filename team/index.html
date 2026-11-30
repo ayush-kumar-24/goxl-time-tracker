@@ -295,7 +295,7 @@ const projects = [
 const S = {
   user:'viraj', view:'dashboard', channel:'general', open:null, reportTab:'weekly',
   fPerson:'all', fProject:'all', docSel:'d1', docQ:'', docProj:'all', docEdit:false,
-  active:{}, seq:100,
+  active:{}, seq:100, recurrences:[],
   tasks:[
     {id:'t1', title:'Finalize PID scoring schema',        project:'clarityos', who:'ayush',   est:6,  status:'done',  deps:[]},
     {id:'t2', title:'Diagnosis API endpoints',            project:'clarityos', who:'aarya',    est:10, status:'doing', deps:['t1']},
@@ -494,6 +494,51 @@ function deleteTask(tid){ const t=T(tid); if(!t) return; stopTask(tid);
   S.entries=S.entries.filter(e=>e.task!==tid);
   audit('Deleted task "'+t.title+'"'); if(S.open===tid) S.open=null;
   toast('Task deleted. Its time entries went with it.'); render(); }
+
+/* ---------- Time you forgot to track, and repeating tasks ---------- */
+const DOW=['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'];
+const PATTERNS={daily:'Every day', weekdays:'Every weekday', weekly:'Weekly'};
+// startMs = when the work started, minutes = how long it took.
+function logTime(tid, note, startMs, minutes){
+  minutes=Math.round(Number(minutes)||0); note=String(note||'').trim();
+  if(!tid && !note) return toast('Say which task this time is for, or what you were doing.');
+  if(minutes<1) return toast('Say how long the work took.');
+  if(minutes>1440) return toast('A single entry cannot be longer than 24 hours.');
+  if(!startMs || startMs+minutes*60000 > Date.now()+60000) return toast('Time can only be logged for work that has already happened.');
+  S.entries.push({id:'e'+(++S.seq), person:S.user, task:tid||'', note:note.slice(0,200), start:startMs, end:startMs+minutes*60000, hidden:false, manual:true});
+  toast('Logged '+h(minutes)+'.'); render();
+}
+function deleteEntry(id){
+  const e=S.entries.find(x=>x.id===id); if(!e) return;
+  if(e.person!==S.user) return toast('That time entry is not yours.');
+  S.entries=S.entries.filter(x=>x.id!==id); toast('Time entry removed.'); render();
+}
+const recDueOn = (r, d) => r.pattern==='daily' ? true
+  : r.pattern==='weekdays' ? d.getDay()>=1 && d.getDay()<=5
+  : (r.days||[]).includes(d.getDay());
+// Creates today's task for every repeat that is due and has not been made yet.
+function materialiseRepeats(){
+  const d=new Date(), iso=isoDay(d.getTime()); let made=0;
+  S.recurrences.filter(r=>r.active && (!r.until||r.until>=iso) && (!r.from||r.from<=iso)).forEach(r=>{
+    if(!recDueOn(r,d)) return;
+    if(S.tasks.some(t=>t.rec===r.id && t.due===iso)) return;
+    S.tasks.push({id:'t'+(++S.seq), title:r.title, project:r.project, who:r.who, est:r.est, status:'todo', deps:[], priority:r.priority, due:iso, rec:r.id});
+    r.last=iso; made++;
+  });
+  return made;
+}
+function createRecurrence(f){
+  if(!f.title) return toast('Give the repeating task a title.');
+  const r={id:'r'+(++S.seq), title:f.title, project:f.project, who:f.who, est:f.est, priority:f.priority,
+           pattern:f.pattern, days:f.pattern==='weekly'?[new Date().getDay()]:[], from:isoDay(Date.now()), until:'', active:true, last:''};
+  S.recurrences.push(r);
+  const made=materialiseRepeats();
+  toast('Set to repeat: '+PATTERNS[r.pattern].toLowerCase()+'.'+(made?' Today\'s task is ready.':''));
+  render();
+}
+function stopRecurrence(id){ const r=S.recurrences.find(x=>x.id===id); if(!r) return; r.active=false; toast('Stopped repeating. The tasks already created stay.'); render(); }
+function resumeRecurrence(id){ const r=S.recurrences.find(x=>x.id===id); if(!r) return; r.active=true; materialiseRepeats(); toast('Repeating again.'); render(); }
+function deleteRecurrence(id){ S.recurrences=S.recurrences.filter(x=>x.id!==id); toast('Repeat removed. The tasks already created stay.'); render(); }
 function createTask(f){ const t={id:'t'+(++S.seq),title:f.title,project:f.project,who:f.who,est:f.est,status:'todo',deps:[],priority:f.priority,due:f.due}; S.tasks.push(t); audit('Added task "'+t.title+'" ('+PRIO[t.priority].n+')'); S.open=t.id; toast('Task created.'); render(); }
 function setAccess(pid, pr, on){ const p=P(pid); p.acc=on?[...new Set(p.acc.concat(pr))]:p.acc.filter(x=>x!==pr); audit(p.name+(on?' given access to ':' removed from ')+PR(pr).name); toast('Access updated for '+p.name+'.'); render(); }
 function setPerm(r, k, on){ S.perms[r][k]=on; audit(ROLES[r]+': '+PERMS.find(x=>x[0]===k)[1]+(on?' allowed':' removed')); toast('Permission updated for '+ROLES[r]+'.'); render(); }
@@ -968,8 +1013,22 @@ views.tasks = () => {
     <label class="muted">Project <select id="fProject"><option value="all">All projects</option>${visProjects().map(p=>`<option value="${p.id}" ${S.fProject===p.id?'selected':''}>${esc(p.name)}</option>`).join('')}</select></label>
     <label class="muted">Priority <select id="fPrio"><option value="all">All priorities</option>${Object.entries(PRIO).map(([k,v])=>`<option value="${k}" ${S.fPrio===k?'selected':''}>${v.n}</option>`).join('')}</select></label>
     <span class="sp" style="display:flex;gap:8px;align-items:center">${can('addTask')?'':'<span class="muted">Your role cannot add tasks.</span>'}${can('uploadSheet')?'<button class="btn" data-act="sheet">Upload task sheet</button>':''}${can('addTask')?'<button class="btn pri" data-act="newtask">New task</button>':''}</span></div>
+  ${repeatsCard()}
   <div class="board">${cols.map(([name,f])=>{ const items=list.filter(f); return `<div class="col"><h3><span>${name}</span><span>${items.length}</span></h3>${items.map(card).join('') || '<div class="muted" style="padding:6px 4px">No tasks</div>'}</div>`; }).join('')}</div>`;
 };
+// Repeating tasks the current filters would show. The task itself appears on the board on its day.
+function repeatsCard(){
+  const rs=S.recurrences.filter(r=>visIds().includes(r.project)
+    && (S.fPerson==='all'||r.who===S.fPerson) && (S.fProject==='all'||r.project===S.fProject));
+  if(!rs.length) return '';
+  const when=r=>r.pattern==='weekly'?'Weekly on '+(r.days||[]).map(d=>DOW[d]).join(', '):PATTERNS[r.pattern];
+  return `<div class="card" style="margin-bottom:16px"><h2>Repeating tasks <small>${rs.filter(r=>r.active).length} active</small></h2>
+    <p class="muted" style="margin:0 0 10px">These create themselves on each of their days, so nobody has to add them by hand.</p>
+    <div class="list">${rs.map(r=>`<div class="li">${av(r.who)}<div class="grow"><div><b>${esc(r.title)}</b> ${r.active?'':'<span class="chip">Stopped</span>'}</div>
+      <div class="meta">${projChip(r.project)}${prioChip(r.priority)}<span>${esc(when(r))}</span><span class="mono">${r.est}h</span>${r.last?`<span>Last added ${esc(r.last)}</span>`:''}</div></div>
+      <button class="btn sm" data-act="${r.active?'stoprep':'resumerep'}" data-id="${r.id}">${r.active?'Stop':'Resume'}</button>
+      <button class="btn sm danger" data-act="delrep" data-id="${r.id}">Remove</button></div>`).join('')}</div></div>`;
+}
 function card(t){
   const od=openDeps(t), run=isRunning(t.id);
   return `<button class="tcard ${blocked(t)?'blocked':''} ${t.status==='doing'?'doing':''}" data-act="open" data-id="${t.id}">
@@ -1016,12 +1075,28 @@ views.time = () => {
       </div>
       <div class="card"><h2>My tasks <small>${todo.length} open</small></h2><div class="list">${todo.map(t=>`<div class="li"><div class="grow"><div>${esc(t.title)}</div><div class="muted">${blocked(t)?'Blocked by '+esc(openDeps(t)[0].title):h(taskMin(t.id))+' of '+t.est+'h'}</div></div>${blocked(t)?'<span class="chip bad">Blocked</span>':`<button class="btn start ${runOf(me.id,t.id)?'':'pri'}" data-act="start" data-id="${t.id}" ${runOf(me.id,t.id)?'disabled':''}>${runOf(me.id,t.id)?'Running':'Start'}</button>`}</div>`).join('') || '<p class="muted">No open tasks.</p>'}</div></div>
     </div>
-    <div class="card" style="margin-top:16px"><h2>My recent time entries</h2><div class="tablewrap"><table><thead><tr><th>Day</th><th>Task</th><th>Start</th><th>End</th><th class="r">Duration</th></tr></thead><tbody>
-      ${todays.map(e=>`<tr><td>${dayLbl(e.start)}</td><td>${esc(entryTitle(e))}${e.task?'':' <span class="chip">No task</span>'}</td><td>${tm(e.start)}</td><td>${e.live?'<span class="chip acc">running</span>':tm(e.end)}</td><td class="r">${h(emin(e))}</td></tr>`).join('')}</tbody></table></div></div>`;
+    <div class="card" style="margin-top:16px"><h2>My recent time entries</h2><div class="tablewrap"><table><thead><tr><th>Day</th><th>Task</th><th>Start</th><th>End</th><th class="r">Duration</th><th></th></tr></thead><tbody>
+      ${todays.map(e=>`<tr><td>${dayLbl(e.start)}</td><td>${esc(entryTitle(e))}${e.task?'':' <span class="chip">No task</span>'}${e.manual?' <span class="chip">Added by hand</span>':''}</td><td>${tm(e.start)}</td><td>${e.live?'<span class="chip acc">running</span>':tm(e.end)}</td><td class="r">${h(emin(e))}</td><td class="r">${e.live?'':`<button class="btn sm danger" data-act="delentry" data-id="${e.id}" aria-label="Remove this entry">Remove</button>`}</td></tr>`).join('')}</tbody></table></div></div>`
+      + logTimeCard(me);
   } else mine=`<div class="card"><h2>Founder view</h2><p class="muted">Time tracking belongs to team members. ${LIVE?'Read the team timesheet below.':'Use "Viewing as" in the top bar to try a timer, or read the team timesheet below.'}</p></div>`;
   return mine + `<div class="card" style="margin-top:16px"><h2>Team timesheet <small>hours per day, week of ${weekOf()}</small></h2><div class="tablewrap"><table><thead><tr><th>Member</th>${[0,1,2,3,4].map(i=>`<th class="r">${dayName(i)}</th>`).join('')}<th class="r">Total</th></tr></thead><tbody>
     ${members().map(m=>{ const row=[0,1,2,3,4].map(i=>sumMin(E.filter(e=>e.person===m.id&&Math.floor((e.start-WEEK0)/DAY)===i))); return `<tr><td>${esc(m.name)}</td>${row.map(v=>`<td class="r">${v?h(v):'–'}</td>`).join('')}<td class="r"><b>${h(row.reduce((a,b)=>a+b,0))}</b></td></tr>`; }).join('')}</tbody></table></div></div>`;
 };
+
+// Time that was worked but never timed: pick the task (or describe it), the day, when it started and how long.
+function logTimeCard(me){
+  const todo=S.tasks.filter(t=>t.who===me.id).sort((a,b)=>(a.status==='done')-(b.status==='done'));
+  return `<div class="card" style="margin-top:16px"><h2>Log time you forgot</h2>
+    <p class="muted" style="margin:0 0 10px">For work you did without a timer. It is saved exactly like tracked time, marked as added by hand.</p>
+    <form id="ltform"><div class="row2">
+      <label class="field">Task<select id="ltTask"><option value="">No task — general work</option>${todo.map(t=>`<option value="${t.id}">${esc(t.title)}${t.status==='done'?' (done)':''}</option>`).join('')}</select></label>
+      <label class="field">If no task, what were you doing?<input type="text" id="ltNote" maxlength="200" placeholder="Client call, interview, support…"></label></div>
+      <div class="row2"><label class="field">Day<input type="date" id="ltDay" value="${isoDay(Date.now())}" max="${isoDay(Date.now())}"></label>
+      <label class="field">Started at<input type="time" id="ltStart" value="09:00"></label></div>
+      <div class="row2"><label class="field">How long (minutes)<input type="number" id="ltMin" min="1" max="1440" step="1" value="60"></label>
+      <div class="field" style="justify-content:flex-end"><button class="btn pri" type="submit" style="min-height:40px">Log this time</button></div></div>
+    </form></div>`;
+}
 
 views.projects = () => {
   const E=allEntries();
@@ -1340,9 +1415,10 @@ function renderDrawer(){
       <label class="field">Assignee<select id="nw">${assignable((visProjects()[0]||{}).id).map(m=>`<option value="${m.id}" ${m.id===S.user?'selected':''}>${esc(m.name)}</option>`).join('')}</select></label></div>
       <div class="row2"><label class="field">Estimate (hours)<input type="number" id="ne" min="0.5" step="0.5" value="4"></label>
       <label class="field">Priority<select id="npr">${Object.entries(PRIO).map(([k,v])=>`<option value="${k}" ${k==='medium'?'selected':''}>${v.n}</option>`).join('')}</select></label></div>
-      <label class="field">Due date (optional)<input type="date" id="nd"></label>
+      <div class="row2"><label class="field">Due date (optional)<input type="date" id="nd"></label>
+      <label class="field">Repeat<select id="nrep"><option value="">Does not repeat</option><option value="daily">Every day</option><option value="weekdays">Every weekday</option><option value="weekly">Weekly on ${DOW[new Date().getDay()]}</option></select></label></div>
       <div style="display:flex;gap:8px"><button class="btn pri" type="submit">Create task</button><button class="btn" type="button" data-act="close">Cancel</button></div>
-      <p class="muted">Add dependencies after creating the task.</p></form></div>`;
+      <p class="muted">Add dependencies after creating the task. A repeating task is created fresh for you on each of its days.</p></form></div>`;
     setTimeout(()=>{const x=$('#nt'); x&&x.focus();},0); return;
   }
   const t=T(S.open), dependents=S.tasks.filter(x=>x.deps.includes(t.id)), mine=!!runOf(S.user,t.id);
@@ -1418,6 +1494,10 @@ document.addEventListener('click', e=>{
   else if(a==='stopone'){ pauseOne(id); }
   else if(a==='done'){ markDone(id); }
   else if(a==='reopen'){ reopenTask(id); }
+  else if(a==='delentry'){ if(confirm('Remove this time entry? The hours disappear from the reports.')) deleteEntry(id); }
+  else if(a==='stoprep'){ stopRecurrence(id); }
+  else if(a==='resumerep'){ resumeRecurrence(id); }
+  else if(a==='delrep'){ if(confirm('Remove this repeat? Tasks already created stay.')) deleteRecurrence(id); }
   else if(a==='deltask'){ const t=T(id); if(confirm('Delete "'+(t?t.title:'this task')+'"? Its time entries and dependencies go with it. This cannot be undone.')) deleteTask(id); }
   else if(a==='adddep'){ addDep(S.open,$('#depSel').value); }
   else if(a==='rmdep'){ removeDep(S.open,id); }
@@ -1478,10 +1558,17 @@ document.addEventListener('change', e=>{
 });
 document.addEventListener('keydown', e=>{ if(e.target.id==='npName'&&e.key==='Enter'){ e.preventDefault(); createProject(); return; } if(e.target.id==='msgIn' && S.mbox && ['ArrowDown','ArrowUp','Enter','Tab','Escape'].includes(e.key)){ e.preventDefault(); const n=S.mbox.list.length; if(e.key==='ArrowDown') S.mbox.sel=(S.mbox.sel+1)%n; else if(e.key==='ArrowUp') S.mbox.sel=(S.mbox.sel+n-1)%n; else if(e.key==='Escape'){ S.mbox=null; $('#mbox').innerHTML=''; return; } else { pickMention(S.mbox.list[S.mbox.sel].id); return; } renderMbox(); return; } if(e.target.id==='msgIn' && e.key==='Enter' && !e.shiftKey && !e.isComposing){ e.preventDefault(); sendMsg(); } if(e.target.id==='msgEdit'){ if(e.key==='Escape'){ e.preventDefault(); e.stopPropagation(); S.editing=null; refreshMsgs(true); return; } if(e.key==='Enter' && !e.shiftKey && !e.isComposing){ e.preventDefault(); const b=document.querySelector('[data-act="msgsave"]'); if(b) b.click(); } } if(e.key==='Escape' && S.open!==null){ S.open=null; renderDrawer(); } });
 document.addEventListener('submit', e=>{
+  if(e.target.id==='ltform'){ e.preventDefault();
+    const day=$('#ltDay').value, at=$('#ltStart').value||'09:00';
+    if(!day) return toast('Pick the day.');
+    logTime($('#ltTask').value, $('#ltNote').value, new Date(day+'T'+at).getTime(), $('#ltMin').value); return; }
   if(e.target.id==='newform'){ e.preventDefault();
     const title=$('#nt').value.trim(); if(!title) return;
     if(!can('addTask')) return toast('Your role cannot add tasks.');
-    createTask({title,project:$('#np').value,who:$('#nw').value,est:parseFloat($('#ne').value)||4,priority:$('#npr').value,due:$('#nd').value}); }
+    const f={title,project:$('#np').value,who:$('#nw').value,est:parseFloat($('#ne').value)||4,priority:$('#npr').value,due:$('#nd').value};
+    const rep=($('#nrep')||{}).value;
+    S.open=null; renderDrawer();
+    if(rep) createRecurrence(Object.assign({}, f, {pattern:rep})); else createTask(f); }
 });
 // The message box grows with its text, up to a limit, then scrolls.
 function growBox(t){ t.style.height='auto'; t.style.height=Math.min(t.scrollHeight+2,200)+'px'; }

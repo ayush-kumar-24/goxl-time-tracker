@@ -58,12 +58,14 @@
       sb.from('invitations').select('email,full_name,job_title,role,project_ids,created_at').is('accepted_at', null).order('created_at')
     ])).map(must);
     const [prof, perms, projs, acc, tasks, deps, ents, docs, msgs, leads, logs, aud, invs] = rs;
-    // Notifications and read markers: loaded softly, so the page still works before their migration runs.
-    const soft = async q => { try { const r = await q; return r.error ? [] : r.data; } catch (_) { return []; } };
-    const [nts, rds] = await Promise.all([
+    // Notifications, read markers and repeating tasks: loaded softly, so the page still works
+    // before their migrations run.
+    const soft = async q => { try { const r = await q; return r.error ? [] : (r.data || []); } catch (_) { return []; } };
+    const [nts, rds, recs] = await Promise.all([
       soft(sb.from('notifications').select('id,actor_id,channel,message_id,excerpt,created_at,read_at').order('id', { ascending: false }).limit(100)),
-      soft(sb.from('chat_reads').select('channel,last_read_at'))]);
-    rs.push(nts, rds);
+      soft(sb.from('chat_reads').select('channel,last_read_at')),
+      soft(sb.from('task_recurrences').select('*').order('created_at'))]);
+    rs.push(nts, rds, recs);
     const sig = JSON.stringify(rs, (k, v) => k === 'last_seen_at' ? undefined : v);   // presence alone does not redraw the page
     const changed = sig !== lastSig; lastSig = sig;
 
@@ -93,9 +95,13 @@
     S.entries = []; S.active = {};
     ents.filter(e => !e.task_id || seen.has(e.task_id)).forEach(e => {   // no task = general work
       const start = Date.parse(e.started_at);
-      if (e.ended_at) S.entries.push({ id: e.id, person: e.user_id, task: e.task_id || '', note: e.note || '', start, end: Date.parse(e.ended_at), hidden: !!e.hidden });
+      if (e.ended_at) S.entries.push({ id: e.id, person: e.user_id, task: e.task_id || '', note: e.note || '', start, end: Date.parse(e.ended_at), hidden: !!e.hidden, manual: e.source === 'manual' });
       else (S.active[e.user_id] = S.active[e.user_id] || []).push({ id: e.id, task: e.task_id || '', note: e.note || '', start, hidden: !!e.hidden });   // newest first
     });
+    S.recurrences = recs.map(r => ({
+      id: r.id, title: r.title, project: r.project_id, who: r.assignee_id || '', est: Number(r.est_hours), priority: r.priority,
+      pattern: r.pattern, days: r.days_of_week || [], from: r.starts_on || '', until: r.ends_on || '', active: !!r.active, last: r.last_run_on || ''
+    }));
     S.docs = docs.map(d => ({
       id: d.id, name: d.name, type: d.file_type || 'file', ext: extOf(d.name) || d.file_type || '', project: d.project_id, owner: d.owner_id || '', upd: stamp(d.created_at), path: d.storage_path,
       body: d.preview_text || '', desc: d.description || '', size: Number(d.size_bytes) || 0, mime: d.mime_type || ''
@@ -196,6 +202,38 @@
     if (!t || n === t.est) return;
     return run(async () => must(await sb.from('tasks').update({ est_hours: n }).eq('id', tid)), 'Estimate saved.');
   };
+  logTime = (tid, note, startMs, minutes) => {
+    minutes = Math.round(Number(minutes) || 0); note = String(note || '').trim();
+    if (!tid && !note) return toast('Say which task this time is for, or what you were doing.');
+    if (minutes < 1) return toast('Say how long the work took.');
+    if (!startMs) return toast('Pick the day and the time it started.');
+    return run(() => rpc('log_time', { p_task: tid || null, p_note: note, p_start: new Date(startMs).toISOString(), p_minutes: minutes }),
+      'Logged ' + h(minutes) + '.');
+  };
+  deleteEntry = id => run(() => rpc('delete_time_entry', { p_entry: id }), 'Time entry removed.');
+
+  createRecurrence = f => {
+    if (!f.title) return toast('Give the repeating task a title.');
+    return run(async () => {
+      must(await sb.from('task_recurrences').insert({
+        project_id: f.project, title: f.title, assignee_id: f.who || null, priority: f.priority,
+        est_hours: f.est, pattern: f.pattern, days_of_week: f.pattern === 'weekly' ? [new Date().getDay()] : [],
+        starts_on: isoDay(Date.now()), created_by: S.user
+      }));
+      await rpc('materialise_recurring_tasks', { p_date: isoDay(Date.now()) });
+    }, 'Set to repeat. Today\'s task is ready if it falls today.');
+  };
+  stopRecurrence = id => run(async () => must(await sb.from('task_recurrences').update({ active: false }).eq('id', id)),
+    'Stopped repeating. The tasks already created stay.');
+  resumeRecurrence = id => run(async () => {
+    must(await sb.from('task_recurrences').update({ active: true }).eq('id', id));
+    await rpc('materialise_recurring_tasks', { p_date: isoDay(Date.now()) });
+  }, 'Repeating again.');
+  deleteRecurrence = id => run(async () => must(await sb.from('task_recurrences').delete().eq('id', id)),
+    'Repeat removed. The tasks already created stay.');
+  // Nightly pg_cron does this; calling it on load means a repeat still appears if cron is not set up.
+  materialiseRepeats = () => { rpc('materialise_recurring_tasks', { p_date: isoDay(Date.now()) }).catch(() => {}); return 0; };
+
   // The database removes the task's time entries and dependencies with it (on delete cascade).
   deleteTask = tid => run(async () => { must(await sb.from('tasks').delete().eq('id', tid)); if (S.open === tid) S.open = null; },
     'Task deleted. Its time entries went with it.');
@@ -442,6 +480,8 @@
     S.user = user.id;
     const d = new Date(); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() - ((d.getDay() + 6) % 7)); WEEK0 = d.getTime();
     S.drafts = {}; S.exec = null; S.open = null; S.view = 'dashboard'; S.channel = 'general';
+    // Today's repeating tasks, in case pg_cron is not set up on this project. Idempotent.
+    try { await rpc('materialise_recurring_tasks', { p_date: isoDay(Date.now()) }); } catch (_) { /* older database, or no repeats */ }
     try { await loadAll(); } catch (e) { return showGate('Could not load your workspace', say(e)); }
     overlay().innerHTML = ''; touch(); render(); startLive();
     const um = unreadTotal(), un = unreadNotifs();   // what is waiting, shown right after signing in
