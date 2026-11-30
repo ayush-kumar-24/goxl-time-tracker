@@ -22,9 +22,10 @@ const ok = (n, c, d) => { if (c) { passes++; console.log('PASS ' + n); } else { 
     console.log('--- Demo mode ---');
     const d = await page();
     await d.goto(DEMO, { waitUntil: 'domcontentloaded' }); await d.waitForSelector('#side .nav');
-    ok('time is merged per person, but each task keeps its full time', await d.evaluate(() => {
-      const H = 60 * MIN, es = [{ person: 'x', task: 'a', start: 0, end: H }, { person: 'x', task: 'b', start: 0, end: H }, { person: 'x', task: 'c', start: 2 * H, end: 3 * H }];
-      return clockMin(es) === 120 && personMin(es, 'x') === 120 && teamMin(es) === 120 && es.filter(e => e.task === 'a').reduce((s, e) => s + emin(e), 0) === 60; }));
+    ok('parallel timers each count in full: the example adds up to 3.75 hours', await d.evaluate(() => {
+      const t = (h, m) => (h * 60 + m) * MIN;   // the example: A 10:00-11:30, B 10:15-11:00, call 10:30-12:00
+      const es = [{ person: 'x', task: 'a', start: t(10, 0), end: t(11, 30) }, { person: 'x', task: 'b', start: t(10, 15), end: t(11, 0) }, { person: 'x', task: '', note: 'Client call', start: t(10, 30), end: t(12, 0) }];
+      return personMin(es, 'x') === 225 && teamMin(es) === 225 && emin(es[0]) === 90 && emin(es[1]) === 45; }));
     await d.selectOption('#who', 'ayush'); await d.click('#side .nav[data-id="time"]');
     ok('Ayush sees "1 of 3 running"', /1 of 3 running/.test(await d.locator('#main').innerText()));
     ok('top bar offers Start another', await d.locator('#top [data-act="quickstart"]').count() === 1);
@@ -79,12 +80,12 @@ const ok = (n, c, d) => { if (c) { passes++; console.log('PASS ' + n); } else { 
     ok('pausing one on the real database leaves two', /Timer paused/.test(po) && sql(`select count(*) from public.time_entries where user_id='${ayushId}' and ended_at is null`) === '2', po);
     const aarya = await login('aarya@goxl.test');
     const aaryaId = sql("select id from public.profiles where email='aarya@goxl.test'");
+    if (await aarya.locator('#top [data-act="stop"]').count()) { await act(aarya, () => aarya.click('#top [data-act="stop"]')); }
     await aarya.click('#top [data-act="quickstart"]'); await aarya.fill('#genNote', 'Standup');
     await act(aarya, () => aarya.click('#genform button[type=submit]'));
-    await aarya.click('#top [data-act="stop"]').catch(() => {}); await aarya.waitForTimeout(600);
-    await aarya.click('#top [data-act="quickstart"]'); await aarya.fill('#genNote', 'Support');
-    await act(aarya, () => aarya.click('#genform button[type=submit]'));
-    await aarya.click('#top [data-act="quickstart"]').catch(() => {});
+    ok('a limit-1 person gets no Start another button while a timer runs', await aarya.locator('#top [data-act="quickstart"]').count() === 0);
+    await aarya.click('#side .nav[data-id="time"]');
+    await act(aarya, () => aarya.click('#main [data-act="start"]:not([disabled]) >> nth=0'));
     ok('Aarya (limit 1) still has one timer: a new one replaces the old', sql(`select count(*) from public.time_entries where user_id='${aaryaId}' and ended_at is null`) === '1');
     await a.keyboard.press('Escape'); await a.click('#side .nav[data-id="time"]');
     const pall = await act(a, () => a.click('#top [data-act="stop"]'));

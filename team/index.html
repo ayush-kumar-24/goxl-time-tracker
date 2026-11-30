@@ -348,11 +348,11 @@ const runOf = (pid, tid) => runs(pid).find(r => r.task === tid);
 const maxRuns = pid => Math.max(1, Math.min(3, P(pid).par || 1)); // how many timers this person may run at once
 const multiOk = pid => maxRuns(pid) > 1;
 const isRunning = tid => Object.values(S.active).some(rs => rs.some(r => r.task === tid));
-// Clock time of a set of entries: overlapping timers count once. Each task still gets its full time.
-function clockMin(es){ const iv=es.map(e=>[e.start,e.end]).sort((a,b)=>a[0]-b[0]); let tot=0, cs=null, ce=null;
-  iv.forEach(([a,b])=>{ if(cs===null){ cs=a; ce=b; } else if(a<=ce){ ce=Math.max(ce,b); } else { tot+=ce-cs; cs=a; ce=b; } }); if(cs!==null) tot+=ce-cs; return tot/MIN; }
-const personMin = (E, pid) => clockMin(E.filter(e => e.person === pid));
-const teamMin = E => [...new Set(E.map(e => e.person))].reduce((a,p) => a + personMin(E,p), 0);
+// Totals add up every timer's own time. Timers that ran at the same time each count in full,
+// so three parallel one-hour timers add three hours to the person's total.
+const sumMin = es => es.reduce((a,e) => a + emin(e), 0);
+const personMin = (E, pid) => sumMin(E.filter(e => e.person === pid));
+const teamMin = E => sumMin(E);
 // A timer either runs on a task or, with no task, carries a short note (general work).
 const entryTitle = e => e && e.task ? ((T(e.task)||{}).title||'') : ((e&&e.note)||'General work');
 const TP = id => (T(id)||{}).project;
@@ -866,7 +866,7 @@ views.time = () => {
       ${todays.map(e=>`<tr><td>${dayLbl(e.start)}</td><td>${esc(entryTitle(e))}${e.task?'':' <span class="chip">No task</span>'}</td><td>${tm(e.start)}</td><td>${e.live?'<span class="chip acc">running</span>':tm(e.end)}</td><td class="r">${h(emin(e))}</td></tr>`).join('')}</tbody></table></div></div>`;
   } else mine=`<div class="card"><h2>Founder view</h2><p class="muted">Time tracking belongs to team members. ${LIVE?'Read the team timesheet below.':'Use "Viewing as" in the top bar to try a timer, or read the team timesheet below.'}</p></div>`;
   return mine + `<div class="card" style="margin-top:16px"><h2>Team timesheet <small>hours per day, week of ${weekOf()}</small></h2><div class="tablewrap"><table><thead><tr><th>Member</th>${[0,1,2,3,4].map(i=>`<th class="r">${dayName(i)}</th>`).join('')}<th class="r">Total</th></tr></thead><tbody>
-    ${members().map(m=>{ const row=[0,1,2,3,4].map(i=>clockMin(E.filter(e=>e.person===m.id&&Math.floor((e.start-WEEK0)/DAY)===i))); return `<tr><td>${esc(m.name)}</td>${row.map(v=>`<td class="r">${v?h(v):'–'}</td>`).join('')}<td class="r"><b>${h(row.reduce((a,b)=>a+b,0))}</b></td></tr>`; }).join('')}</tbody></table></div></div>`;
+    ${members().map(m=>{ const row=[0,1,2,3,4].map(i=>sumMin(E.filter(e=>e.person===m.id&&Math.floor((e.start-WEEK0)/DAY)===i))); return `<tr><td>${esc(m.name)}</td>${row.map(v=>`<td class="r">${v?h(v):'–'}</td>`).join('')}<td class="r"><b>${h(row.reduce((a,b)=>a+b,0))}</b></td></tr>`; }).join('')}</tbody></table></div></div>`;
 };
 
 views.projects = () => {

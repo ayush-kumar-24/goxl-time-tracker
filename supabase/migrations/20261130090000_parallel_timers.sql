@@ -12,9 +12,9 @@
 -- People cannot change it themselves (profiles allows direct updates only to
 -- full_name and job_title).
 --
--- Hours: each task gets the full time of its own timer. Personal and team
--- totals are computed in the app from clock time, so overlapping timers are
--- not counted twice for the person.
+-- Hours: every timer is its own time entry with its own duration. Each task
+-- gets the full time of its timer, and personal and team totals add up all
+-- timers, so parallel timers each count in full.
 -- =====================================================================
 begin;
 
