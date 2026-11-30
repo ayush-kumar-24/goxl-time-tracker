@@ -75,12 +75,13 @@ const ok = (n, c, d) => { if (c) { passes++; console.log('PASS ' + n); } else { 
     ok('live: read channels stay read', (await navBadge(a, 'chat')) === '');
     await clearToast(a);
     await v.click('.chans button:has-text("ClarityOS")');
-    await mention(v, 'One more thing @Aa', 'Aarya'); await v.click('[data-act="send"]');
+    await mention(v, 'One more thing @Aa', 'Aarya'); await clearToast(v); await v.click('[data-act="send"]'); await toast(v);   // wait until it is saved
     await a.evaluate(() => window.dispatchEvent(new Event('focus')));   // the page re-checks on focus (and every 20 s, or instantly with realtime)
     const alert = await toast(a);
     ok('live: a new mention while the app is open pops an alert', /Viraj mentioned you in #ClarityOS/.test(alert), alert);
     ok('live: and the bell counts it', (await bell(a)) === '1');
     await v.click('.chans button:has-text("general")'); await v.fill('#msgIn', 'Lunch at 1?'); await v.click('[data-act="send"]');
+    await v.waitForFunction(() => /Lunch at 1\?/.test(document.getElementById('msgs').innerText));   // wait until it is saved
     await clearToast(a); await a.evaluate(() => window.dispatchEvent(new Event('focus')));
     const alert2 = await toast(a);
     ok('live: a new message elsewhere pops an alert too', /New message from Viraj in #general/.test(alert2), alert2);
