@@ -31,6 +31,16 @@ fresh goxl_test_invite; migrate goxl_test_invite
 python3 tests/run_invite_tests.py "$(dsn goxl_test_invite)" || rc=1
 dropdb --if-exists goxl_test_invite
 
+echo; echo "== Several timers at once =="
+fresh goxl_test_parallel; migrate goxl_test_parallel
+python3 tests/run_parallel_tests.py "$(dsn goxl_test_parallel)" || rc=1
+dropdb --if-exists goxl_test_parallel
+
+echo; echo "== Extra timers private until done =="
+fresh goxl_test_hidden; migrate goxl_test_hidden
+python3 tests/run_hidden_tests.py "$(dsn goxl_test_hidden)" || rc=1
+dropdb --if-exists goxl_test_hidden
+
 echo; echo "== Migrations can be applied twice without error =="
 migrate goxl_test_fixed && echo "PASS migration is re-runnable" || { echo "FAIL migration is not re-runnable"; rc=1; }
 

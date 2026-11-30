@@ -294,7 +294,8 @@ const S = {
  ['pranjal','t3',1,10,30,120],['pranjal','t7',1,14,0,60],['akshat','t8',1,10,0,140],['bharat','t3',1,12,0,30]
 ].forEach((e,i)=>{ const st=WEEK0+e[2]*DAY+(e[3]*60+e[4])*MIN; S.entries.push({id:'e'+i,person:e[0],task:e[1],start:st,end:st+e[5]*MIN}); });
 const now0 = Date.now();
-S.active = { ayush:{task:'t6',start:now0-47*MIN}, aarya:{task:'t2',start:now0-95*MIN}, savitri:{task:'t3',start:now0-130*MIN}, akshat:{task:'t8',start:now0-20*MIN} };
+// Running timers per person, newest first. Most people run one; a few (max_parallel_timers) may run up to three.
+S.active = { ayush:[{id:'r1',task:'t6',start:now0-47*MIN}], aarya:[{id:'r2',task:'t2',start:now0-95*MIN}], savitri:[{id:'r3',task:'t3',start:now0-130*MIN}], akshat:[{id:'r4',task:'t8',start:now0-20*MIN}] };
 
 /* ---------- Access control, priorities (roles are sample assignments) ---------- */
 const ROLES = {super_admin:'Super Admin',founder:'Founder',project_admin:'Project Admin',project_lead:'Project Lead',pm:'Project Manager',member:'Member',advisor:'Advisor'};
@@ -302,7 +303,7 @@ const PERMS = [['addProject','Create projects'],['suggestLead','Suggest a projec
 const PRIO = {urgent:{n:'Urgent',o:0,cls:'bad'},high:{n:'High',o:1,cls:'warn'},medium:{n:'Medium',o:2,cls:''},low:{n:'Low',o:3,cls:''}};
 const RK0 = {viraj:'super_admin',sumit:'pm',ayush:'project_lead',aarya:'member',savitri:'member',pranjal:'member',akshat:'member',bharat:'advisor'};
 const ACC0 = {sumit:['clarityos','ally','wie','site'],ayush:['clarityos','ally'],aarya:['clarityos','wie'],savitri:['clarityos','wie'],pranjal:['clarityos','ally'],akshat:['ally','site'],bharat:['clarityos','ally']};
-people.forEach(p => { p.rk=RK0[p.id]; p.on=true; p.acc=ACC0[p.id]||[]; });
+people.forEach(p => { p.rk=RK0[p.id]; p.on=true; p.acc=ACC0[p.id]||[]; p.par=p.id==='ayush'?3:1; });  // sample: Ayush may run up to 3 timers at once
 const PRI0 = {t1:'high',t2:'urgent',t3:'urgent',t4:'high',t5:'medium',t12:'medium',t6:'high',t7:'high',t8:'medium',t9:'medium',t10:'low',t11:'medium',t13:'low',t14:'medium',t15:'low'};
 const DUE0 = {t2:'2026-11-20',t3:'2026-11-19',t4:'2026-11-21',t7:'2026-11-24',t8:'2026-11-20',t14:'2026-11-20'};
 S.tasks.forEach(t => { t.priority = PRI0[t.id]||'medium'; t.due = DUE0[t.id]||''; });
@@ -341,7 +342,24 @@ const h = m => (m/60).toFixed(1) + 'h';
 const clock = ms => { const s=Math.max(0,Math.floor(ms/1000)); return [Math.floor(s/3600),Math.floor(s%3600/60),s%60].map(n=>String(n).padStart(2,'0')).join(':'); };
 const tm = ms => new Date(ms).toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'});
 const dayName = i => ['Mon','Tue','Wed','Thu','Fri','Sat','Sun'][i];
-const allEntries = () => S.entries.concat(Object.entries(S.active).map(([p,a]) => ({id:'live-'+p,person:p,task:a.task,note:a.note||'',start:a.start,end:Date.now(),live:true})));
+const runs = pid => S.active[pid] || [];                       // running timers, newest first
+// Extra parallel timers are private: others see only the person's earliest running timer, and hidden time
+// once its task is done (or, without a task, once it stopped). The database applies the same rule in live mode.
+const earliest = pid => runs(pid).reduce((m,r) => !m || r.start < m.start ? r : m, null);
+const runPublic = (pid, r) => !r.hidden || r === earliest(pid);
+const seenRuns = pid => pid === S.user ? runs(pid) : runs(pid).filter(r => runPublic(pid, r));
+const entryPublic = e => !e.hidden || (!e.task ? true : (T(e.task)||{}).status === 'done');
+const allEntries = () => S.entries.filter(e => e.person === S.user || entryPublic(e))
+  .concat(Object.entries(S.active).flatMap(([p,rs]) => seenRuns(p).map(a => ({id:'live-'+(a.id||p),person:p,task:a.task,note:a.note||'',start:a.start,end:Date.now(),live:true,hidden:!!a.hidden}))));
+const runOf = (pid, tid) => runs(pid).find(r => r.task === tid);
+const maxRuns = pid => Math.max(1, Math.min(3, P(pid).par || 1)); // how many timers this person may run at once
+const multiOk = pid => maxRuns(pid) > 1;
+const isRunning = tid => Object.keys(S.active).some(p => seenRuns(p).some(r => r.task === tid));
+// Totals add up every timer's own time. Timers that ran at the same time each count in full,
+// so three parallel one-hour timers add three hours to the person's total.
+const sumMin = es => es.reduce((a,e) => a + emin(e), 0);
+const personMin = (E, pid) => sumMin(E.filter(e => e.person === pid));
+const teamMin = E => sumMin(E);
 // A timer either runs on a task or, with no task, carries a short note (general work).
 const entryTitle = e => e && e.task ? ((T(e.task)||{}).title||'') : ((e&&e.note)||'General work');
 const TP = id => (T(id)||{}).project;
@@ -365,7 +383,8 @@ const assignable = pid => LIVE ? people.filter(p => p.on && visIds(p.id).include
 
 /* ---------- Actions ---------- */
 /* Every change goes through a named function. In LIVE mode team/backend.js replaces each one with a database call. */
-function pauseTimer(){ stopTimer(S.user); toast('Timer paused. Time saved.'); render(); }
+function pauseTimer(){ const n=runs(S.user).length; stopTimer(S.user); toast(n>1?'All timers paused. Time saved.':'Timer paused. Time saved.'); render(); }
+function pauseOne(rid){ stopTimer(S.user, rid); toast('Timer paused. Time saved.'); render(); }
 function removeDep(tid, did){ const t=T(tid); t.deps=t.deps.filter(x=>x!==did); toast('Dependency removed.'); render(); }
 function setPriority(tid, v){ const t=T(tid); t.priority=v; audit('Priority of "'+t.title+'" set to '+PRIO[v].n); toast('Priority set to '+PRIO[v].n+'.'); render(); }
 function setDue(tid, v){ T(tid).due=v; render(); }
@@ -375,22 +394,33 @@ function setAccess(pid, pr, on){ const p=P(pid); p.acc=on?[...new Set(p.acc.conc
 function setPerm(r, k, on){ S.perms[r][k]=on; audit(ROLES[r]+': '+PERMS.find(x=>x[0]===k)[1]+(on?' allowed':' removed')); toast('Permission updated for '+ROLES[r]+'.'); render(); }
 function openDoc(){ toast('Files open in a viewer in the real platform.'); }
 function signOut(){ try{localStorage.removeItem('goxl_user');}catch(e){} showSignin(); }
-function stopTimer(pid){ const a=S.active[pid]; if(!a) return; S.entries.push({id:'e'+(++S.seq),person:pid,task:a.task,note:a.note||'',start:a.start,end:Date.now()}); delete S.active[pid]; }
+// Stops one running timer (rid) or, without rid, all of this person's timers.
+function stopTimer(pid, rid){ const keep=[];
+  runs(pid).forEach(a=>{ if(rid===undefined||a.id===rid) S.entries.push({id:'e'+(++S.seq),person:pid,task:a.task,note:a.note||'',start:a.start,end:Date.now(),hidden:!!a.hidden}); else keep.push(a); });
+  if(keep.length) S.active[pid]=keep; else delete S.active[pid];
+  if(multiOk(pid)){ const v=earliest(pid), t=v&&v.task&&T(v.task); if(t&&t.status==='todo') t.status='doing'; } }  // the next timer becomes the visible one
+const stopTask = tid => Object.keys(S.active).forEach(p => runs(p).filter(a => a.task === tid).forEach(a => stopTimer(p, a.id)));
+// Makes room for a new timer. Returns false (and says why) when this person already runs their maximum.
+function roomForTimer(pid){ if(!multiOk(pid)){ stopTimer(pid); return true; }
+  if(runs(pid).length>=maxRuns(pid)){ toast('You can run at most '+maxRuns(pid)+' timers at once. Pause one first.'); return false; } return true; }
+const startedMsg = pid => 'Timer started at ' + tm(Date.now()) + '. ' + (multiOk(pid) ? runs(pid).length+' of '+maxRuns(pid)+' timers running.' : 'Your previous timer, if any, was stopped.');
 function startGeneral(pid, note){
   note=String(note||'').trim(); if(!note) return toast('Say what you are working on.');
-  stopTimer(pid); S.active[pid]={task:'',note:note.slice(0,200),start:Date.now()};
-  toast('Timer started at ' + tm(Date.now()) + '. Your previous timer, if any, was stopped.'); render();
+  if(!roomForTimer(pid)) return;
+  S.active[pid]=[{id:'r'+(++S.seq),task:'',note:note.slice(0,200),start:Date.now(),hidden:runs(pid).length>0}].concat(runs(pid));
+  toast(startedMsg(pid)); render();
 }
 function startTimer(pid, tid){
   const t=T(tid);
   if (!P(pid).member) return toast('Switch to a team member to track time.');
   if (t.status==='done') return toast('This task is already done.');
   if (blocked(t)) return toast('Blocked. Waiting on: ' + openDeps(t).map(d=>d.title).join(', '));
-  if (S.active[pid] && S.active[pid].task===tid) return;
-  stopTimer(pid);
-  S.active[pid] = {task:tid,start:Date.now()};
-  if (t.status==='todo') t.status='doing';
-  toast('Timer started at ' + tm(Date.now()) + '. Your previous timer, if any, was stopped.');
+  if (runOf(pid,tid)) return;
+  if (!roomForTimer(pid)) return;
+  const hidden = runs(pid).length > 0;            // only possible for people allowed several timers
+  S.active[pid] = [{id:'r'+(++S.seq),task:tid,start:Date.now(),hidden}].concat(runs(pid));
+  if (t.status==='todo' && !hidden) t.status='doing';
+  toast(startedMsg(pid));
   render();
 }
 function reopenTask(tid){
@@ -399,7 +429,7 @@ function reopenTask(tid){
 }
 function markDone(tid){
   const t=T(tid);
-  Object.keys(S.active).forEach(p => { if (S.active[p].task===tid) stopTimer(p); });
+  stopTask(tid);
   t.status='done';
   const freed = S.tasks.filter(x => x.status==='todo' && x.deps.includes(tid) && openDeps(x).length===0);
   toast(freed.length ? 'Done. Unblocked: ' + freed.map(x=>x.title).join(', ') : 'Done. Timer stopped and end time saved.');
@@ -411,7 +441,7 @@ function addDep(tid, did){
   if (t.deps.includes(did)) return;
   t.deps.push(did);
   if (t.status==='doing' && T(did).status!=='done'){
-    Object.keys(S.active).forEach(p => { if (S.active[p].task===tid) stopTimer(p); });
+    stopTask(tid);
     t.status='todo'; toast('Dependency added. Task paused until ' + T(did).title + ' is done.');
   } else toast('Dependency added.');
   render();
@@ -772,9 +802,9 @@ views.founder = () => {
 function myLogOf(m,date){ return S.logs.find(l=>l.employee.name.toLowerCase()===m.name.toLowerCase()&&l.employee.date===date); }
 
 views.dashboard = () => {
-  const E=weekEntries(), total=E.reduce((a,e)=>a+emin(e),0);
+  const E=weekEntries(), total=teamMin(E);
   const VT=visTasks(), done=VT.filter(t=>t.status==='done').length, doing=VT.filter(t=>t.status==='doing').length, bl=VT.filter(blocked);
-  const act=Object.entries(S.active);
+  const act=Object.keys(S.active).map(p=>[p,seenRuns(p)]).filter(([p,rs])=>rs.length);
   return `<div class="grid g4">
     <div class="card kpi"><b>${h(total)}</b><span>Logged this week, whole team</span></div>
     <div class="card kpi"><b>${done}/${VT.length}</b><span>Tasks done</span></div>
@@ -783,8 +813,9 @@ views.dashboard = () => {
   </div>
   <div class="grid g2" style="margin-top:16px">
     <div class="card"><h2>Working now <small>${act.length} of ${members().length} members</small></h2><div class="list">
-      ${act.map(([p,a])=>`<div class="li">${av(p)}<div class="grow"><div><b>${esc(P(p).name)}</b></div><div class="muted">${esc(entryTitle(a))}</div></div><span class="mono" data-elapsed="${p}">${clock(Date.now()-a.start)}</span></div>`).join('')}
-      ${members().filter(m=>!S.active[m.id]).map(m=>`<div class="li">${av(m.id)}<div class="grow"><div>${esc(m.name)}</div><div class="muted">${esc(m.role)}</div></div><span class="chip">Idle</span></div>`).join('')}
+      ${act.map(([p,rs])=>rs.length===1?`<div class="li">${av(p)}<div class="grow"><div><b>${esc(P(p).name)}</b></div><div class="muted">${esc(entryTitle(rs[0]))}</div></div><span class="mono" data-start="${rs[0].start}">${clock(Date.now()-rs[0].start)}</span></div>`
+        :`<div class="li">${av(p)}<div class="grow"><div><b>${esc(P(p).name)}</b> <span class="chip acc">${rs.length} timers</span></div>${rs.map(a=>`<div class="muted" style="display:flex;justify-content:space-between;gap:8px"><span>${esc(entryTitle(a))}</span><span class="mono" data-start="${a.start}">${clock(Date.now()-a.start)}</span></div>`).join('')}</div></div>`).join('')}
+      ${members().filter(m=>!seenRuns(m.id).length).map(m=>`<div class="li">${av(m.id)}<div class="grow"><div>${esc(m.name)}</div><div class="muted">${esc(m.role)}</div></div><span class="chip">Idle</span></div>`).join('')}
     </div></div>
     <div class="card"><h2>Waiting on a dependency <small>${bl.length} tasks</small></h2><div class="list">
       ${bl.length ? bl.map(t=>`<div class="li">${av(t.who)}<div class="grow"><div><b>${esc(t.title)}</b></div><div class="muted">Waiting on ${openDeps(t).map(d=>esc(d.title)+' ('+esc(P(d.who).name.split(' ')[0])+')').join(', ')}</div></div><button class="btn sm" data-act="open" data-id="${t.id}">Open</button></div>`).join('') : '<p class="muted">Nothing is blocked.</p>'}
@@ -814,7 +845,7 @@ views.tasks = () => {
   <div class="board">${cols.map(([name,f])=>{ const items=list.filter(f); return `<div class="col"><h3><span>${name}</span><span>${items.length}</span></h3>${items.map(card).join('') || '<div class="muted" style="padding:6px 4px">No tasks</div>'}</div>`; }).join('')}</div>`;
 };
 function card(t){
-  const od=openDeps(t), run=Object.values(S.active).some(a=>a.task===t.id);
+  const od=openDeps(t), run=isRunning(t.id);
   return `<button class="tcard ${blocked(t)?'blocked':''} ${t.status==='doing'?'doing':''}" data-act="open" data-id="${t.id}">
     <b>${esc(t.title)}</b>
     <div class="meta">${prioChip(t.priority)}${projChip(t.project)}${t.due?`<span>Due ${esc(t.due.slice(5))}</span>`:''}${run?'<span class="chip acc">Timer running</span>':''}</div>
@@ -827,21 +858,24 @@ views.time = () => {
   const me=P(S.user), E=allEntries();
   let mine='';
   if (me.member){
-    const a=S.active[me.id], todays=E.filter(e=>e.person===me.id).sort((x,y)=>y.start-x.start).slice(0,8);
+    const rs=runs(me.id), a=rs[0], multi=multiOk(me.id), max=maxRuns(me.id), todays=E.filter(e=>e.person===me.id).sort((x,y)=>y.start-x.start).slice(0,8);
     const todo=S.tasks.filter(t=>t.who===me.id && t.status!=='done').sort((a,b)=>PRIO[a.priority].o-PRIO[b.priority].o);
     mine=`<div class="grid g2">
-      <div class="card"><h2>${esc(me.name)}: timer</h2>
-        ${a?`<div class="mono" style="font-size:36px" data-elapsed="${me.id}">${clock(Date.now()-a.start)}</div><p><b>${esc(entryTitle(a))}</b><br><span class="muted">Started ${tm(a.start)}. ${a.task?'Ends automatically when you mark it done or start another task.':'General work, not on a task. Ends when you pause or start another timer.'}</span></p>
+      <div class="card"><h2>${esc(me.name)}: ${multi?`timers <small>${rs.length} of ${max} running</small>`:'timer'}</h2>
+        ${multi&&a?rs.slice().sort((x,y)=>x.start-y.start).map((r,i)=>`<div class="li" style="align-items:flex-start"><div class="grow"><div class="mono" style="font-size:24px" data-start="${r.start}">${clock(Date.now()-r.start)}</div><div><b>${esc(entryTitle(r))}</b> ${rs.length>1?(i===0?'<span class="chip good">Your team sees this one</span>':`<span class="chip">Only you see this until you ${r.task?'mark it done':'stop it'}</span>`):''}</div><div class="muted">Started ${tm(r.start)}. ${r.task?'Keeps running until you pause it or mark it done.':'General work, not on a task. Keeps running until you pause it.'}</div>
+          <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:8px"><button class="btn start pause" data-act="stopone" data-id="${r.id}">Pause</button>${r.task?`<button class="btn pri" style="min-height:40px;padding:10px 18px;font-size:13.5px" data-act="done" data-id="${r.task}">Mark done</button>`:''}</div></div></div>`).join('')
+          +`<div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:12px">${rs.length<max?'<button class="btn pri start" data-act="quickstart">Start another timer</button>':`<span class="muted">You are running the most timers allowed (${max}). Pause one to start another.</span>`}${rs.length>1?'<button class="btn start pause" data-act="stop">Pause all</button>':''}</div>`
+        :a?`<div class="mono" style="font-size:36px" data-start="${a.start}">${clock(Date.now()-a.start)}</div><p><b>${esc(entryTitle(a))}</b><br><span class="muted">Started ${tm(a.start)}. ${a.task?'Ends automatically when you mark it done or start another task.':'General work, not on a task. Ends when you pause or start another timer.'}</span></p>
         <div style="display:flex;gap:10px;flex-wrap:wrap"><button class="btn start pause" data-act="stop">Pause timer</button>${a.task?`<button class="btn pri" style="min-height:40px;padding:10px 18px;font-size:13.5px" data-act="done" data-id="${a.task}">Mark done</button>`:''}</div>`
         :'<p class="muted">No timer running. Pick a task, or track general work without a task. The start time is saved for you.</p><button class="btn pri start" data-act="quickstart">Start timer</button>'}
       </div>
-      <div class="card"><h2>My tasks <small>${todo.length} open</small></h2><div class="list">${todo.map(t=>`<div class="li"><div class="grow"><div>${esc(t.title)}</div><div class="muted">${blocked(t)?'Blocked by '+esc(openDeps(t)[0].title):h(taskMin(t.id))+' of '+t.est+'h'}</div></div>${blocked(t)?'<span class="chip bad">Blocked</span>':`<button class="btn start ${a&&a.task===t.id?'':'pri'}" data-act="start" data-id="${t.id}" ${a&&a.task===t.id?'disabled':''}>${a&&a.task===t.id?'Running':'Start'}</button>`}</div>`).join('') || '<p class="muted">No open tasks.</p>'}</div></div>
+      <div class="card"><h2>My tasks <small>${todo.length} open</small></h2><div class="list">${todo.map(t=>`<div class="li"><div class="grow"><div>${esc(t.title)}</div><div class="muted">${blocked(t)?'Blocked by '+esc(openDeps(t)[0].title):h(taskMin(t.id))+' of '+t.est+'h'}</div></div>${blocked(t)?'<span class="chip bad">Blocked</span>':`<button class="btn start ${runOf(me.id,t.id)?'':'pri'}" data-act="start" data-id="${t.id}" ${runOf(me.id,t.id)?'disabled':''}>${runOf(me.id,t.id)?'Running':'Start'}</button>`}</div>`).join('') || '<p class="muted">No open tasks.</p>'}</div></div>
     </div>
     <div class="card" style="margin-top:16px"><h2>My recent time entries</h2><div class="tablewrap"><table><thead><tr><th>Day</th><th>Task</th><th>Start</th><th>End</th><th class="r">Duration</th></tr></thead><tbody>
       ${todays.map(e=>`<tr><td>${dayLbl(e.start)}</td><td>${esc(entryTitle(e))}${e.task?'':' <span class="chip">No task</span>'}</td><td>${tm(e.start)}</td><td>${e.live?'<span class="chip acc">running</span>':tm(e.end)}</td><td class="r">${h(emin(e))}</td></tr>`).join('')}</tbody></table></div></div>`;
   } else mine=`<div class="card"><h2>Founder view</h2><p class="muted">Time tracking belongs to team members. ${LIVE?'Read the team timesheet below.':'Use "Viewing as" in the top bar to try a timer, or read the team timesheet below.'}</p></div>`;
   return mine + `<div class="card" style="margin-top:16px"><h2>Team timesheet <small>hours per day, week of ${weekOf()}</small></h2><div class="tablewrap"><table><thead><tr><th>Member</th>${[0,1,2,3,4].map(i=>`<th class="r">${dayName(i)}</th>`).join('')}<th class="r">Total</th></tr></thead><tbody>
-    ${members().map(m=>{ const row=[0,1,2,3,4].map(i=>E.filter(e=>e.person===m.id&&Math.floor((e.start-WEEK0)/DAY)===i).reduce((a,e)=>a+emin(e),0)); return `<tr><td>${esc(m.name)}</td>${row.map(v=>`<td class="r">${v?h(v):'–'}</td>`).join('')}<td class="r"><b>${h(row.reduce((a,b)=>a+b,0))}</b></td></tr>`; }).join('')}</tbody></table></div></div>`;
+    ${members().map(m=>{ const row=[0,1,2,3,4].map(i=>sumMin(E.filter(e=>e.person===m.id&&Math.floor((e.start-WEEK0)/DAY)===i))); return `<tr><td>${esc(m.name)}</td>${row.map(v=>`<td class="r">${v?h(v):'–'}</td>`).join('')}<td class="r"><b>${h(row.reduce((a,b)=>a+b,0))}</b></td></tr>`; }).join('')}</tbody></table></div></div>`;
 };
 
 views.projects = () => {
@@ -879,14 +913,14 @@ views.docs = () => `<div class="toolbar"><input type="search" id="docQ" placehol
 function weekStats(){
   const E=weekEntries();
   const perDay=[0,1,2,3,4].map(i=>projects.map(p=>E.filter(e=>Math.floor((e.start-WEEK0)/DAY)===i&&TP(e.task)===p.id).reduce((a,e)=>a+emin(e),0)));
-  return {E, perDay, total:E.reduce((a,e)=>a+emin(e),0)};
+  return {E, perDay, total:teamMin(E)};
 }
 function reportText(){
   const {E,total}=weekStats(), bl=S.tasks.filter(blocked);
   return ['GoXL weekly report, week of '+weekOf()+' '+new Date(WEEK0).getFullYear(),'',
    `Hours logged: ${h(total)}   Tasks done: ${S.tasks.filter(t=>t.status==='done').length}/${S.tasks.length}   Blocked: ${bl.length}`,'','By project:',
    ...projects.map(p=>`- ${p.name}: ${h(E.filter(e=>TP(e.task)===p.id).reduce((a,e)=>a+emin(e),0))}`),'','By member:',
-   ...members().map(m=>`- ${m.name}: ${h(E.filter(e=>e.person===m.id).reduce((a,e)=>a+emin(e),0))}`),'','Blocked:',
+   ...members().map(m=>`- ${m.name}: ${h(personMin(E,m.id))}`),'','Blocked:',
    ...(bl.length?bl.map(t=>`- ${t.title} (waiting on ${openDeps(t).map(d=>d.title).join(', ')})`):['- none'])].join('\n');
 }
 views.reports = () => {
@@ -895,13 +929,13 @@ views.reports = () => {
   const tabs=`<div class="toolbar"><div style="display:flex;gap:6px"><button class="btn ${S.reportTab==='weekly'?'pri':''}" data-act="rtab" data-id="weekly">Weekly report</button><button class="btn ${S.reportTab==='team'?'pri':''}" data-act="rtab" data-id="team">Team report</button></div><button class="btn sp" data-act="copyreport">Copy report text</button></div>`;
   if (S.reportTab==='team'){
     return tabs+`<div class="grid g3">${members().map(m=>{
-      const min=E.filter(e=>e.person===m.id).reduce((a,e)=>a+emin(e),0), done=S.tasks.filter(t=>t.who===m.id&&t.status==='done').length, open=S.tasks.filter(t=>t.who===m.id&&t.status!=='done').length;
-      const a=S.active[m.id], util=Math.round(min/60/m.cap*100);
+      const min=personMin(E,m.id), done=S.tasks.filter(t=>t.who===m.id&&t.status==='done').length, open=S.tasks.filter(t=>t.who===m.id&&t.status!=='done').length;
+      const rs=seenRuns(m.id), util=Math.round(min/60/m.cap*100);
       return `<div class="card"><div class="li" style="border:0;padding-top:0">${av(m.id)}<div class="grow"><b>${esc(m.name)}</b><div class="muted">${esc(m.role)}</div></div></div>
         <div class="kpi"><b>${h(min)}</b><span>${m.cap}h weekly capacity · ${util}% used so far</span></div>
         <div class="bar" style="margin:10px 0"><span style="width:${Math.min(100,util)}%;background:${m.c}"></span></div>
         <div class="meta"><span>${done} done</span><span>${open} open</span></div>
-        <p class="muted" style="margin:8px 0 0">${a?'Now: '+esc(entryTitle(a)):'Not tracking right now'}</p></div>`;
+        <p class="muted" style="margin:8px 0 0">${rs.length?'Now: '+rs.map(r=>esc(entryTitle(r))).join(', '):'Not tracking right now'}</p></div>`;
     }).join('')}</div>`;
   }
   const max=Math.max(1,...perDay.map(d=>d.reduce((a,b)=>a+b,0)/60));
@@ -915,7 +949,7 @@ views.reports = () => {
       <div class="chart">${perDay.map(d=>{ const tot=d.reduce((a,b)=>a+b,0)/60; return `<div class="d"><span class="v">${tot?tot.toFixed(1):''}</span><div class="stack" style="height:${tot/max*150}px">${d.map((v,i)=>`<span style="height:${tot?v/60/tot*100:0}%;background:${projects[i].c}" title="${esc(projects[i].name)} ${h(v)}"></span>`).join('')}</div></div>`; }).join('')}</div>
       <div class="xl">${[0,1,2,3,4].map(i=>`<span>${dayName(i)}</span>`).join('')}</div>
       <div class="legend">${projects.map(p=>`<span><i class="dot" style="display:inline-block;background:${p.c};margin-right:6px"></i>${esc(p.name)}</span>`).join('')}</div></div>
-    <div class="card"><h2>Hours by member</h2><div class="list">${members().map(m=>{ const min=E.filter(e=>e.person===m.id).reduce((a,e)=>a+emin(e),0); return `<div class="li">${av(m.id)}<div class="grow"><div style="display:flex;justify-content:space-between"><span>${esc(m.name)}</span><span class="mono">${h(min)}</span></div><div class="bar" style="margin-top:5px"><span style="width:${Math.min(100,min/60/m.cap*100)}%;background:${m.c}"></span></div></div></div>`; }).join('')}</div></div>
+    <div class="card"><h2>Hours by member</h2><div class="list">${members().map(m=>{ const min=personMin(E,m.id); return `<div class="li">${av(m.id)}<div class="grow"><div style="display:flex;justify-content:space-between"><span>${esc(m.name)}</span><span class="mono">${h(min)}</span></div><div class="bar" style="margin-top:5px"><span style="width:${Math.min(100,min/60/m.cap*100)}%;background:${m.c}"></span></div></div></div>`; }).join('')}</div></div>
   </div>
   <div class="card" style="margin-top:16px"><h2>Needs attention</h2>${S.tasks.filter(blocked).map(t=>`<div class="li"><div class="grow"><b>${esc(t.title)}</b><div class="muted">${esc(P(t.who).name)} is waiting on ${openDeps(t).map(d=>esc(d.title)+' ('+esc(P(d.who).name.split(' ')[0])+')').join(', ')}</div></div></div>`).join('') || '<p class="muted">No blocked tasks.</p>'}</div>`;
 };
@@ -939,9 +973,11 @@ function renderSide(){
    + `<div class="me"><div class="row">${av(me.id)}<div><b>${esc(me.name)}</b><small>${esc(me.role)}<br><b>${ROLES[me.rk]}</b></small></div></div><small>Signed in. Stays signed in on this device.</small><button class="btn sm" data-act="signout">Sign out</button></div>`;
 }
 function renderTop(){
-  const a=S.active[S.user];
+  const rs=runs(S.user), a=rs[0], max=maxRuns(S.user);
   const mineOpen=S.tasks.filter(t=>t.who===S.user&&t.status!=='done').length;
-  $('#top').innerHTML=`<h1>${TITLE[S.view]}</h1>${a?`<span class="pill run"><span class="dot"></span>${esc(entryTitle(a))} <b class="mono" data-elapsed="${S.user}">${clock(Date.now()-a.start)}</b></span><button class="btn start pause" data-act="stop">Pause</button>`:(P(S.user).member||mineOpen?'<button class="btn pri start" data-act="quickstart">Start timer</button>':'')}
+  const pill=rs.length>1?`<button class="pill run" style="border:0;cursor:pointer" data-act="nav" data-id="time" title="See all running timers"><span class="dot"></span>${rs.length} timers running</button>`
+    :a?`<span class="pill run"><span class="dot"></span>${esc(entryTitle(a))} <b class="mono" data-start="${a.start}">${clock(Date.now()-a.start)}</b></span>`:'';
+  $('#top').innerHTML=`<h1>${TITLE[S.view]}</h1>${a?`${pill}<button class="btn start pause" data-act="stop">${rs.length>1?'Pause all':'Pause'}</button>${rs.length<max?'<button class="btn pri start" data-act="quickstart">Start another</button>':''}`:(P(S.user).member||mineOpen?'<button class="btn pri start" data-act="quickstart">Start timer</button>':'')}
    ${LIVE?'':`<label>Viewing as <select id="who">${people.filter(p=>p.on).map(p=>`<option value="${p.id}" ${p.id===S.user?'selected':''}>${esc(p.name)}</option>`).join('')}</select></label>`}`;
 }
 function renderDrawer(){
@@ -950,8 +986,8 @@ function renderDrawer(){
   if (S.open==='quickstart'){
     const list=S.tasks.filter(t=>t.who===S.user&&t.status!=='done').sort((a,b)=>(blocked(a)-blocked(b))||(PRIO[a.priority].o-PRIO[b.priority].o));
     o.innerHTML=`<div class="shade" data-act="close"><div class="drawer"><div style="display:flex;justify-content:space-between;gap:12px"><h2>Start a timer</h2><button class="btn sm" data-act="close">Close</button></div>
-      <p class="muted" style="margin:0">Pick the task you are working on. Your previous timer, if any, stops by itself.</p>
-      <div class="list">${list.map(t=>`<div class="li"><div class="grow"><div><b>${esc(t.title)}</b></div><div class="meta" style="margin-top:4px">${prioChip(t.priority)}${projChip(t.project)}<span>${blocked(t)?'Waiting on '+esc(openDeps(t)[0].title):h(taskMin(t.id))+' of '+t.est+'h'}</span></div></div>${blocked(t)?'<span class="chip bad">Blocked</span>':`<button class="btn pri start" data-act="start" data-id="${t.id}">Start</button>`}</div>`).join('')||`<p class="muted" style="margin:0">A timer runs on a task assigned to you, and you have none open. ${can('addTask')?(visProjects().length?'Create a task and assign it to yourself, then start it here.':'Create a project first, then add a task for yourself.'):'Ask your Project Manager or Lead to assign you a task.'}</p>${can('addTask')?`<div style="display:flex;gap:8px">${visProjects().length?'<button class="btn pri" data-act="newtask">New task</button>':(can('addProject')?'<button class="btn pri" data-act="gonewproject">Create a project</button>':'')}</div>`:''}`}</div>
+      <p class="muted" style="margin:0">${multiOk(S.user)?`Pick a task to add a timer. You can run up to ${maxRuns(S.user)} at once (${runs(S.user).length} running now); the others keep running.${runs(S.user).length?' Your team keeps seeing only your first timer; this one stays private until you mark it done.':''}`:'Pick the task you are working on. Your previous timer, if any, stops by itself.'}</p>
+      <div class="list">${list.map(t=>`<div class="li"><div class="grow"><div><b>${esc(t.title)}</b></div><div class="meta" style="margin-top:4px">${prioChip(t.priority)}${projChip(t.project)}<span>${blocked(t)?'Waiting on '+esc(openDeps(t)[0].title):h(taskMin(t.id))+' of '+t.est+'h'}</span></div></div>${blocked(t)?'<span class="chip bad">Blocked</span>':runOf(S.user,t.id)?'<span class="chip acc">Running</span>':`<button class="btn pri start" data-act="start" data-id="${t.id}">Start</button>`}</div>`).join('')||`<p class="muted" style="margin:0">A timer runs on a task assigned to you, and you have none open. ${can('addTask')?(visProjects().length?'Create a task and assign it to yourself, then start it here.':'Create a project first, then add a task for yourself.'):'Ask your Project Manager or Lead to assign you a task.'}</p>${can('addTask')?`<div style="display:flex;gap:8px">${visProjects().length?'<button class="btn pri" data-act="newtask">New task</button>':(can('addProject')?'<button class="btn pri" data-act="gonewproject">Create a project</button>':'')}</div>`:''}`}</div>
       <div class="sec"><h3>Without a task</h3><p class="muted" style="margin:0 0 8px">For meetings, support, learning or anything that is not a task. Say what you are doing.</p>
         <form id="genform" style="display:flex;gap:8px;flex-wrap:wrap"><input type="text" id="genNote" maxlength="200" placeholder="For example, Client call" aria-label="What are you working on?" style="flex:1;min-width:180px"><button class="btn pri start" type="submit">Start</button></form></div></div></div>`;
     return;
@@ -983,7 +1019,7 @@ function renderDrawer(){
       <p class="muted">Add dependencies after creating the task.</p></form></div>`;
     setTimeout(()=>{const x=$('#nt'); x&&x.focus();},0); return;
   }
-  const t=T(S.open), dependents=S.tasks.filter(x=>x.deps.includes(t.id)), mine=S.active[S.user]&&S.active[S.user].task===t.id;
+  const t=T(S.open), dependents=S.tasks.filter(x=>x.deps.includes(t.id)), mine=!!runOf(S.user,t.id);
   const cands=S.tasks.filter(x=>x.id!==t.id && !t.deps.includes(x.id) && !reaches(x.id,t.id));
   const ents=allEntries().filter(e=>e.task===t.id).sort((a,b)=>b.start-a.start).slice(0,6);
   o.innerHTML=`<div class="shade" data-act="close"><div class="drawer">
@@ -1044,6 +1080,7 @@ document.addEventListener('click', e=>{
   else if(a==='quickstart'){ S.open='quickstart'; renderDrawer(); }
   else if(a==='start'){ if(S.open==='quickstart') S.open=null; startTimer(S.user,id); }
   else if(a==='stop'){ pauseTimer(); }
+  else if(a==='stopone'){ pauseOne(id); }
   else if(a==='done'){ markDone(id); }
   else if(a==='reopen'){ reopenTask(id); }
   else if(a==='adddep'){ addDep(S.open,$('#depSel').value); }
@@ -1102,7 +1139,7 @@ function sendMsg(){
   S.msgs.push({ch:S.channel,who:S.user,t:tm(Date.now()),x}); i.value='';
   const b=$('#msgs'); b.innerHTML=msgList(); b.scrollTop=b.scrollHeight;
 }
-setInterval(()=>{ document.querySelectorAll('[data-elapsed]').forEach(el=>{ const a=S.active[el.dataset.elapsed]; if(a) el.textContent=clock(Date.now()-a.start); }); },1000);
+setInterval(()=>{ document.querySelectorAll('[data-start]').forEach(el=>{ el.textContent=clock(Date.now()-(+el.dataset.start)); }); },1000);
 if(!LIVE) render();   // LIVE: team/backend.js signs the person in, loads their data, then renders
 </script>
 <script src="/team/vendor/supabase-2.119.2.js"></script>

@@ -43,13 +43,13 @@
 
   async function loadAll() {
     const rs = (await Promise.all([
-      sb.from('profiles').select('id,email,full_name,job_title,role,status,weekly_capacity_hours').order('created_at'),
+      sb.from('profiles').select('*').order('created_at'),   // '*' so the page still loads before a migration adds a column
       sb.from('role_permissions').select('role,perm,allowed'),
       sb.from('projects').select('id,name,description,lead_id').order('created_at'),
       sb.from('project_access').select('project_id,user_id'),
       sb.from('tasks').select('id,project_id,title,assignee_id,priority,status,est_hours,due_date').order('created_at'),
       sb.from('task_dependencies').select('task_id,depends_on_id'),
-      sb.from('time_entries').select('id,task_id,user_id,note,started_at,ended_at').order('started_at', { ascending: false }).limit(1000),
+      sb.from('time_entries').select('*').order('started_at', { ascending: false }).limit(1000),
       sb.from('docs').select('id,project_id,name,file_type,owner_id,storage_path,preview_text,created_at').order('created_at', { ascending: false }),
       sb.from('messages').select('id,channel,user_id,body,created_at').order('id', { ascending: false }).limit(500),
       sb.from('lead_suggestions').select('id,project_id,nominee_id,suggested_by,status,decided_by,created_at'),
@@ -66,6 +66,7 @@
       id: p.id, name: p.full_name || p.email, email: p.email, role: p.job_title || ROLES[p.role] || '',
       cap: Number(p.weekly_capacity_hours), member: Number(p.weekly_capacity_hours) > 0, c: 'var(--c' + ((i % 7) + 1) + ')',
       rk: p.role, on: p.status === 'active', status: p.status,
+      par: Number(p.max_parallel_timers) || 1,   // timers this person may run at once (set in the SQL editor)
       acc: acc.filter(a => a.user_id === p.id).map(a => a.project_id)
     }));
     projects.length = 0;
@@ -85,8 +86,8 @@
     S.entries = []; S.active = {};
     ents.filter(e => !e.task_id || seen.has(e.task_id)).forEach(e => {   // no task = general work
       const start = Date.parse(e.started_at);
-      if (e.ended_at) S.entries.push({ id: e.id, person: e.user_id, task: e.task_id || '', note: e.note || '', start, end: Date.parse(e.ended_at) });
-      else S.active[e.user_id] = { task: e.task_id || '', note: e.note || '', start };
+      if (e.ended_at) S.entries.push({ id: e.id, person: e.user_id, task: e.task_id || '', note: e.note || '', start, end: Date.parse(e.ended_at), hidden: !!e.hidden });
+      else (S.active[e.user_id] = S.active[e.user_id] || []).push({ id: e.id, task: e.task_id || '', note: e.note || '', start, hidden: !!e.hidden });   // newest first
     });
     S.docs = docs.map(d => ({
       id: d.id, name: d.name, type: d.file_type || 'file', project: d.project_id, owner: d.owner_id || '', upd: stamp(d.created_at), path: d.storage_path,
@@ -145,11 +146,12 @@
   sysMsg = function (pid, text) { sb.from('messages').insert({ channel: pid, user_id: S.user, body: text }).then(() => {}); };
 
   startTimer = function (pid, tid) {
-    if (S.active[pid] && S.active[pid].task === tid) return;
-    return run(() => rpc('start_timer', { p_task: tid }), () => 'Timer started at ' + tm(Date.now()) + '. Your previous timer, if any, was stopped.');
+    if (runOf(pid, tid)) return;
+    return run(() => rpc('start_timer', { p_task: tid }), () => startedMsg(pid));
   };
-  startGeneral = (pid, note) => run(() => rpc('start_general_timer', { p_note: note }), () => 'Timer started at ' + tm(Date.now()) + '. Your previous timer, if any, was stopped.');
-  pauseTimer = () => run(() => rpc('stop_timer'), 'Timer paused. Time saved.');
+  startGeneral = (pid, note) => run(() => rpc('start_general_timer', { p_note: note }), () => startedMsg(pid));
+  pauseTimer = () => { const n = runs(S.user).length; return run(() => rpc('stop_timer'), n > 1 ? 'All timers paused. Time saved.' : 'Timer paused. Time saved.'); };
+  pauseOne = id => run(() => rpc('stop_timer_entry', { p_entry: id }), 'Timer paused. Time saved.');
   markDone = tid => run(() => rpc('complete_task', { p_task: tid }), ids => {
     const freed = (ids || []).map(i => T(i)).filter(Boolean);
     return freed.length ? 'Done. Unblocked: ' + freed.map(x => x.title).join(', ') : 'Done. Timer stopped and end time saved.';
