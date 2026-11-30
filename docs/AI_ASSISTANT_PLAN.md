@@ -255,6 +255,28 @@ The assistant acts without asking for low-risk work on the user's own tasks, ask
 
 ---
 
+## 7a. Decisions taken (30 Nov 2026)
+
+| # | Decision |
+|---|---|
+| 1 | Agent loop in a Supabase Edge Function with the Claude Messages API, as recommended. |
+| 2 | **`claude-sonnet-5-5`** as the default model ($2 / $10 per M tokens), with a per-person daily cap. |
+| 4 | **Manual time entries are allowed** — shipped in migration `20261202090000`, marked `source='manual'`. |
+| 6 | **Unattended runs read, notify and draft only.** No writes without a person in the loop. |
+| — | Order of work: the database features the assistant needs first, then the assistant itself. |
+
+### Repeating tasks (added to the plan)
+
+"Every weekday, add my stand-up" is not an assistant feature: it is a platform feature the assistant
+fills in for you. `task_recurrences` holds the pattern and
+`materialise_recurring_tasks(date)` creates that day's tasks. It is idempotent, runs nightly under
+pg_cron where the extension is enabled, and the app also calls it on load as a fallback. The
+assistant's only job is to turn "roz subah stand-up" into one row; after that no model runs, which
+is both cheaper and more reliable than asking the model to remember every day.
+
+Still missing for the full set of examples: notifications (A6) and text extraction for PDFs and
+Office files (A7).
+
 ## 8. Decisions needed from you
 
 1. **Where the agent loop runs:** Messages API inside a Supabase Edge Function (recommended) or Claude Managed Agents.
