@@ -112,7 +112,7 @@ if mode == 'fixed':
     as_user(member)
     ok("assignee can still edit title, description and estimate",
        lambda: q("update tasks set title='Work (renamed)', description='notes', est_hours=6 where id=%s", (str(t1),)))
-    refused("member still cannot change priority", lambda: q("update tasks set priority='urgent' where id=%s", (str(t1),)), "cannot change priority")
+    ok("member can set priority too (tasks are open to the project)", lambda: q("update tasks set priority='urgent' where id=%s", (str(t1),)))
     as_user(pm)
     ok("manager can still set priority and due date", lambda: q("update tasks set priority='high', due_date=current_date+7 where id=%s", (str(t1),)))
     admin()

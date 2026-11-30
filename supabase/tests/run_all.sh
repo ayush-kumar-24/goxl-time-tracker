@@ -41,6 +41,11 @@ fresh goxl_test_hidden; migrate goxl_test_hidden
 python3 tests/run_hidden_tests.py "$(dsn goxl_test_hidden)" || rc=1
 dropdb --if-exists goxl_test_hidden
 
+echo; echo "== Tasks open to everyone on the project =="
+fresh goxl_test_opentasks; migrate goxl_test_opentasks
+python3 tests/run_open_tasks_tests.py "$(dsn goxl_test_opentasks)" || rc=1
+dropdb --if-exists goxl_test_opentasks
+
 echo; echo "== Document details =="
 fresh goxl_test_docs; migrate goxl_test_docs
 python3 tests/run_docs_tests.py "$(dsn goxl_test_docs)" || rc=1
