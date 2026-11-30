@@ -76,7 +76,8 @@ let last = 'start';
 
   // 7. Chat, documents, daily log, founder summary, sign-out.
   await nav('chat'); await page.click('.chans button >> nth=1'); await page.fill('#msgIn', 'Transcript message'); await page.click('[data-act="send"]'); await snap('message sent');
-  await nav('docs'); await page.click('.docrow >> nth=2'); await snap('doc selected');
+  await nav('docs'); if (await page.locator('.docproj').count()) await page.click('.docproj >> nth=0');   // Docs opens on projects since the docs rework
+  await page.click('.docrow >> nth=2'); await snap('doc selected');
   await page.setInputFiles('#upload', { name: 'notes.md', mimeType: 'text/markdown', buffer: Buffer.from('Hello\n\n- one\n- two') }); await snap('doc uploaded');
   await as('aarya'); await nav('log'); await page.click('[data-act="logfill"]'); await snap('log filled from timer');
   await page.click('[data-act="logsubmit"]'); await snap('log submitted');

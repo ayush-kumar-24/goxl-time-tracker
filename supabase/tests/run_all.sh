@@ -41,6 +41,11 @@ fresh goxl_test_hidden; migrate goxl_test_hidden
 python3 tests/run_hidden_tests.py "$(dsn goxl_test_hidden)" || rc=1
 dropdb --if-exists goxl_test_hidden
 
+echo; echo "== Document details =="
+fresh goxl_test_docs; migrate goxl_test_docs
+python3 tests/run_docs_tests.py "$(dsn goxl_test_docs)" || rc=1
+dropdb --if-exists goxl_test_docs
+
 echo; echo "== Migrations can be applied twice without error =="
 migrate goxl_test_fixed && echo "PASS migration is re-runnable" || { echo "FAIL migration is not re-runnable"; rc=1; }
 

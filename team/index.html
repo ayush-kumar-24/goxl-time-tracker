@@ -132,6 +132,18 @@ td.wrapc{white-space:normal;min-width:160px;max-width:240px}
 .docrow{display:flex;gap:10px;align-items:flex-start;padding:10px;border-radius:var(--r);cursor:pointer;border:1px solid transparent;width:100%;background:none;text-align:left}
 .docrow:hover{background:var(--soft)}
 .docrow[aria-current="true"]{background:var(--accent-soft);border-color:var(--forest-mid)}
+.docproj{display:flex;flex-direction:column;gap:6px;text-align:left;cursor:pointer;width:100%}
+.docproj:hover{border-color:var(--forest-mid)}
+.docproj b{font-size:14px;color:var(--ink)}
+.crumb{display:flex;align-items:center;gap:8px;font-weight:600;color:var(--ink)}
+.crumb button{background:none;border:0;padding:0;color:var(--forest-mid);cursor:pointer;font-weight:600}
+.docdesc{margin:12px 0;padding:10px 12px;background:var(--soft);border-radius:var(--r);max-width:72ch}
+.docbody{margin-top:16px}
+.docbody iframe{width:100%;height:68vh;border:1px solid var(--line);border-radius:var(--r);background:#fff}
+.docbody img{max-width:100%;max-height:68vh;border:1px solid var(--line);border-radius:var(--r);display:block}
+.slide{border:1px solid var(--line);border-radius:var(--r);padding:12px 14px;margin-bottom:10px}
+.slide h4{margin:0 0 6px;font-size:12px;color:var(--muted);font-weight:600}
+.slide p{margin:4px 0}
 .ext{flex:none;width:34px;height:40px;border-radius:var(--r);background:var(--soft);display:grid;place-items:center;font-size:10px;font-weight:600;color:var(--muted)}
 .chat{display:grid;grid-template-columns:200px 1fr;gap:16px;height:calc(100% - 4px);min-height:420px}
 .chans{display:flex;flex-direction:column;gap:2px}
@@ -238,7 +250,7 @@ const projects = [
 ];
 const S = {
   user:'viraj', view:'dashboard', channel:'general', open:null, reportTab:'weekly',
-  fPerson:'all', fProject:'all', docSel:'d1', docQ:'', docProj:'all',
+  fPerson:'all', fProject:'all', docSel:'d1', docQ:'', docProj:'all', docEdit:false,
   active:{}, seq:100,
   tasks:[
     {id:'t1', title:'Finalize PID scoring schema',        project:'clarityos', who:'ayush',   est:6,  status:'done',  deps:[]},
@@ -259,17 +271,17 @@ const S = {
   ],
   entries:[],
   docs:[
-    {id:'d1',name:'ClarityOS PID scoring spec v2',type:'Spec',project:'clarityos',owner:'ayush',upd:'Tue 11:20',
+    {id:'d1',desc:'The scoring rules behind the PID score: dimensions, weights and the critical-gap override.',name:'ClarityOS PID scoring spec v2',type:'Spec',project:'clarityos',owner:'ayush',upd:'Tue 11:20',
      body:'Defines how the Problem Identification (PID) score is calculated from the founder intake answers.\n\n- Seven diagnostic dimensions, each scored 0 to 5\n- Weighted roll-up with an override for critical gaps\n- Output feeds the founder report generator\n\nOpen question: whether weights should be editable per client engagement.'},
-    {id:'d2',name:'AWS staging architecture',type:'Spec',project:'clarityos',owner:'savitri',upd:'Tue 10:05',
+    {id:'d2',desc:'How the AWS staging environment is laid out: networking, database, secrets and cost alarms.',name:'AWS staging architecture',type:'Spec',project:'clarityos',owner:'savitri',upd:'Tue 10:05',
      body:'Staging runs on ECS Fargate behind an application load balancer, with RDS Postgres in private subnets.\n\n- Secrets in AWS Secrets Manager\n- One environment per client product, tagged by project\n- Cost alarms at 80% of the monthly budget'},
-    {id:'d3',name:'Ally positioning and tagline options',type:'Brief',project:'ally',owner:'akshat',upd:'Mon 16:40',
+    {id:'d3',desc:'Positioning draft and three tagline directions for GoXL Ally, for review.',name:'Ally positioning and tagline options',type:'Brief',project:'ally',owner:'akshat',upd:'Mon 16:40',
      body:'Working draft of positioning for GoXL Ally, the founder companion.\n\n- Audience: first-generation founders\n- Promise: clarity before action\n- Three tagline directions for review on Friday'},
-    {id:'d4',name:'Partner proposal (draft)',type:'Proposal',project:'ally',owner:'sumit',upd:'Mon 12:15',
+    {id:'d4',desc:'First draft of the distribution partner proposal: scope, revenue share and timeline.',name:'Partner proposal (draft)',type:'Proposal',project:'ally',owner:'sumit',upd:'Mon 12:15',
      body:'Draft proposal for a distribution partner.\n\n- Scope of the Ally rollout\n- Revenue share structure, to be agreed\n- Timeline and responsibilities for each side'},
-    {id:'d5',name:'Sprint notes, 16 Nov',type:'Notes',project:'site',owner:'sumit',upd:'Mon 18:00',
+    {id:'d5',desc:'Goals and owners agreed in the 16 Nov sprint meeting.',name:'Sprint notes, 16 Nov',type:'Notes',project:'site',owner:'sumit',upd:'Mon 18:00',
      body:'Sprint goal: staging live and Ally auth unblocked by Thursday.\n\n- Savitri owns staging; Pranjal and Bharat wait on it\n- Aarya continues diagnosis endpoints\n- Akshat finishes positioning copy so the pitch deck and email sequence can start'},
-    {id:'d6',name:'Advisor review checklist',type:'Notes',project:'clarityos',owner:'bharat',upd:'Mon 17:30',
+    {id:'d6',desc:"Bharat's checklist for every architecture review.",name:'Advisor review checklist',type:'Notes',project:'clarityos',owner:'bharat',upd:'Mon 17:30',
      body:'What Bharat checks in each architecture review.\n\n- Data flow and where personal data is stored\n- Failure modes and rollback path\n- Cost per active client\n- What the team can maintain without help'}
   ],
   msgs:[
@@ -426,7 +438,8 @@ function assignTask(tid, pid){ T(tid).who=pid; toast('Reassigned to '+P(pid).nam
 function createTask(f){ const t={id:'t'+(++S.seq),title:f.title,project:f.project,who:f.who,est:f.est,status:'todo',deps:[],priority:f.priority,due:f.due}; S.tasks.push(t); audit('Added task "'+t.title+'" ('+PRIO[t.priority].n+')'); S.open=t.id; toast('Task created.'); render(); }
 function setAccess(pid, pr, on){ const p=P(pid); p.acc=on?[...new Set(p.acc.concat(pr))]:p.acc.filter(x=>x!==pr); audit(p.name+(on?' given access to ':' removed from ')+PR(pr).name); toast('Access updated for '+p.name+'.'); render(); }
 function setPerm(r, k, on){ S.perms[r][k]=on; audit(ROLES[r]+': '+PERMS.find(x=>x[0]===k)[1]+(on?' allowed':' removed')); toast('Permission updated for '+ROLES[r]+'.'); render(); }
-function openDoc(){ toast('Files open in a viewer in the real platform.'); }
+function openDoc(id){ const d=S.docs.find(x=>x.id===id); if(d&&d.blob) window.open(d.blob,'_blank','noopener'); else toast('This sample document has no file attached.'); }
+function setDocDesc(id, text){ const d=S.docs.find(x=>x.id===id); if(!d) return; d.desc=text; S.docEdit=false; toast('Description saved.'); render(); }
 function signOut(){ try{localStorage.removeItem('goxl_user');}catch(e){} showSignin(); }
 // Stops one running timer (rid) or, without rid, all of this person's timers.
 function stopTimer(pid, rid){ const keep=[];
@@ -587,10 +600,14 @@ function invite(){
 }
 
 /* ---------- Projects and document upload ---------- */
+const MAX_DOC = 50 * 1024 * 1024;   // Supabase's default per-file limit
+const DOC_ACCEPT = '.pdf,.doc,.docx,.ppt,.pptx,.html,.htm,.png,.jpg,.jpeg,.gif,.webp,.svg,.txt,.md,.csv';
 function addDocFile(f, pid){
-  const add=body=>{ const d={id:'d'+(++S.seq),name:f.name,type:(f.name.split('.').pop()||'file'),project:pid,owner:S.user,upd:'Just now',body}; S.docs.unshift(d); S.docSel=d.id; toast('Uploaded '+f.name+' to '+PR(pid).name+'.'); render(); };
-  if(/\.(txt|md|csv)$/i.test(f.name)){ const r=new FileReader(); r.onload=()=>add(String(r.result).slice(0,4000)); r.onerror=()=>add('This file could not be read.'); r.readAsText(f); }
-  else add('Preview is not available for this file type in the prototype. The file would open in a viewer in the real platform.');
+  if(f.size>MAX_DOC) return toast(f.name+' is larger than 50 MB.');
+  const add=body=>{ const d={id:'d'+(++S.seq),name:f.name,type:extOf(f.name)||'file',ext:extOf(f.name),project:pid,owner:S.user,upd:'Just now',body,desc:'',size:f.size,blob:URL.createObjectURL(f)};
+    S.docs.unshift(d); S.docSel=d.id; S.docProj=pid; S.docEdit=true; toast('Uploaded '+f.name+' to '+PR(pid).name+'. Add a short description so others know what it is.'); render(); };
+  if(/\.(txt|md|csv)$/i.test(f.name)){ const r=new FileReader(); r.onload=()=>add(String(r.result).slice(0,8000)); r.onerror=()=>add(''); r.readAsText(f); }
+  else add('');
 }
 function createProject(){
   if(!can('addProject')) return toast('Your role cannot create projects.');
@@ -966,18 +983,75 @@ views.projects = () => {
   }).join('')}</div>`;
 };
 
-function filteredDocs(){ return S.docs.filter(d => visIds().includes(d.project) && (S.docProj==='all'||d.project===S.docProj) &&d.name.toLowerCase().includes(S.docQ.toLowerCase())); }
-function docList(){ return filteredDocs().map(d=>`<button class="docrow" data-act="doc" data-id="${d.id}" aria-current="${S.docSel===d.id}"><span class="ext">${esc(d.type.slice(0,4).toUpperCase())}</span><span><b>${esc(d.name)}</b><br><span class="muted">${esc(PR(d.project).name)} · ${esc(P(d.owner).name.split(' ')[0])} · ${esc(d.upd)}</span></span></button>`).join('') || '<p class="muted" style="padding:8px">No documents match.</p>'; }
+/* ---------- Docs: projects first, then their documents, then a preview ---------- */
+const extOf = name => { const m=/\.([a-z0-9]{1,8})$/i.exec(String(name||'')); return m?m[1].toLowerCase():''; };
+const DOC_KINDS = [[/^(png|jpe?g|gif|webp|svg|bmp|avif)$/,'image','Image'],[/^pdf$/,'pdf','PDF document'],[/^(html?|xhtml)$/,'html','Web page (HTML)'],
+  [/^docx$/,'docx','Word document'],[/^doc$/,'old','Word document (older format)'],[/^pptx$/,'pptx','Presentation'],[/^ppt$/,'old','Presentation (older format)'],
+  [/^csv$/,'text','Spreadsheet (CSV)'],[/^(md|markdown)$/,'text','Markdown notes'],[/^txt$/,'text','Text file']];
+function docKind(d){ const e=d.ext||extOf(d.name); for(const [re,k,l] of DOC_KINDS) if(re.test(e)) return {k,l};
+  return (d.path||d.blob) ? {k:'file',l:(e?e.toUpperCase()+' file':'File')} : {k:'text',l:d.type||'Notes'}; }
+const docBadge = d => { const e=d.ext||extOf(d.name); return (e||d.type||'doc').slice(0,4).toUpperCase(); };
+const fmtSize = b => !(b>0) ? '' : b<1024 ? b+' B' : b<1048576 ? Math.round(b/1024)+' KB' : (b/1048576).toFixed(1)+' MB';
+const canEditDoc = d => d.owner===S.user || P(S.user).rk==='super_admin';
+const projDocs = pid => S.docs.filter(d => d.project===pid);
+const docMatch = (d,q) => !q || (d.name+' '+(d.desc||'')).toLowerCase().includes(q);
+function docRows(list, withProject){ return list.map(d=>`<button class="docrow" data-act="${withProject?'gotodoc':'doc'}" data-id="${d.id}" aria-current="${S.docSel===d.id}"><span class="ext">${esc(docBadge(d))}</span><span><b>${esc(d.name)}</b><br><span class="muted">${withProject?esc(PR(d.project).name)+' · ':''}${esc(P(d.owner).name.split(' ')[0])} · ${esc(d.upd)}</span>${d.desc?`<br><span class="muted" style="font-size:12px">${esc(clip(d.desc,90))}</span>`:''}</span></button>`).join(''); }
+function docList(){ const q=S.docQ.trim().toLowerCase(); return docRows(projDocs(S.docProj).filter(d=>docMatch(d,q)), false) || `<p class="muted" style="padding:8px">${q?'No documents match.':'No documents in this project yet.'}</p>`; }
 function docPreview(){
-  const d=S.docs.find(x=>x.id===S.docSel); if(!d) return '<div class="paper muted">Select a document to preview it.</div>';
-  const blocks=d.body.split('\n\n').map(b=> b.startsWith('- ') ? '<ul>'+b.split('\n').map(l=>'<li>'+esc(l.slice(2))+'</li>').join('')+'</ul>' : '<p>'+esc(b)+'</p>').join('');
-  return `<div class="paper"><div class="meta">${projChip(d.project)}<span class="chip">${esc(d.type)}</span></div><h2 style="margin-top:10px">${esc(d.name)}</h2><div class="muted">Owner ${esc(P(d.owner).name)} · updated ${esc(d.upd)}</div>${LIVE&&d.path?`<p><button class="btn sm" data-act="opendoc" data-id="${d.id}">Open file</button></p>`:''}${blocks}</div>`;
+  const d=S.docs.find(x=>x.id===S.docSel&&x.project===S.docProj); if(!d) return '<div class="paper muted">Select a document to preview it.</div>';
+  const kd=docKind(d), size=fmtSize(d.size), file=!!(d.path||d.blob);
+  const desc = S.docEdit && canEditDoc(d)
+    ? `<div class="docdesc"><label class="field" for="docDescIn">What is this document?<textarea id="docDescIn" maxlength="1000" placeholder="One or two sentences: what it covers and who it is for.">${esc(d.desc||'')}</textarea></label><div style="display:flex;gap:8px;margin-top:8px"><button class="btn pri sm" data-act="docsave" data-id="${d.id}">Save description</button><button class="btn sm" data-act="doccancel">Cancel</button></div></div>`
+    : `<div class="docdesc">${d.desc?esc(d.desc):'<span class="muted">No description yet.</span>'}${canEditDoc(d)?` <button class="btn sm" data-act="docedit" style="margin-left:6px">${d.desc?'Edit':'Add a description'}</button>`:''}</div>`;
+  return `<div class="paper"><div class="meta">${projChip(d.project)}<span class="chip">${esc(kd.l)}</span>${size?`<span>${size}</span>`:''}<span id="docfacts"></span></div>
+    <h2 style="margin-top:10px">${esc(d.name)}</h2><div class="muted">Uploaded by ${esc(P(d.owner).name)} · ${esc(d.upd)}</div>${desc}
+    ${file?`<button class="btn sm" data-act="opendoc" data-id="${d.id}">Open file</button>`:''}<div class="docbody" id="docbody" data-id="${d.id}">${kd.k==='text'?docTextHTML(d):'<p class="muted">Loading preview…</p>'}</div></div>`;
 }
-views.docs = () => `<div class="toolbar"><input type="search" id="docQ" placeholder="Search documents" value="${esc(S.docQ)}" aria-label="Search documents">
-  <select id="docProj" aria-label="Project"><option value="all">All projects</option>${visProjects().map(p=>`<option value="${p.id}" ${S.docProj===p.id?'selected':''}>${esc(p.name)}</option>`).join('')}</select>
-  ${can('uploadDoc')?'<label class="btn pri sp" for="upload" style="cursor:pointer">Upload document</label><input id="upload" type="file" accept=".txt,.md,.csv,.pdf,.docx" hidden>':'<span class="sp muted">Your role cannot upload documents.</span>'}</div>
-  <div class="docs"><div class="card" style="padding:8px"><div id="doclist">${docList()}</div></div><div id="docprev">${docPreview()}</div></div>
-  <p class="note">${LIVE?'One shared library for every project. Text, Markdown and CSV files preview here; use Open file for everything else.':'One shared library for every project. Text and Markdown files preview here; other types are stored with a placeholder in this prototype.'}</p>`;
+function docTextHTML(d){ const t=d.body||''; if(!t) return '<p class="muted">No text preview for this file.</p>';
+  return t.split('\n\n').map(b=> b.startsWith('- ') ? '<ul>'+b.split('\n').map(l=>'<li>'+esc(l.replace(/^- /,''))+'</li>').join('')+'</ul>' : '<p>'+esc(b).replace(/\n/g,'<br>')+'</p>').join(''); }
+// Where the file can be fetched from. Demo: the copy kept in this browser. Live mode replaces this with a short-lived signed link.
+let docUrl = async d => d.blob;
+const scriptCache = {};
+const loadScript = src => scriptCache[src] || (scriptCache[src] = new Promise((ok,bad)=>{ const x=document.createElement('script'); x.src=src; x.onload=ok; x.onerror=()=>{ delete scriptCache[src]; bad(new Error('Could not load '+src)); }; document.head.appendChild(x); }));
+// Uploaded HTML and converted Word files are shown in a sandboxed frame: no scripts, no forms, no access to this page.
+const sandboxed = html => `<iframe sandbox="" referrerpolicy="no-referrer" title="Document preview" srcdoc="${esc(html)}"></iframe>`;
+async function loadDocBody(){
+  const box=$('#docbody'); if(!box) return; const d=S.docs.find(x=>x.id===box.dataset.id); if(!d) return;
+  const kd=docKind(d); if(kd.k==='text') return;
+  const put=(html,facts)=>{ const b=$('#docbody'); if(!b||b.dataset.id!==d.id) return; b.innerHTML=html; const f=$('#docfacts'); if(f&&facts) f.textContent=facts; };
+  if(kd.k==='old'||kd.k==='file') return put('<p class="muted">This file type cannot be previewed here. Use Open file to view it.</p>');
+  try{
+    const url=await docUrl(d); if(!url) return put('<p class="muted">The file is not available.</p>');
+    if(kd.k==='image'){ put(`<img src="${esc(url)}" alt="${esc(d.name)}">`); const im=$('#docbody img'); if(im) im.onload=()=>{ const f=$('#docfacts'); if(f) f.textContent=im.naturalWidth+' × '+im.naturalHeight+' px'; }; return; }
+    const res=await fetch(url); if(!res.ok) throw new Error('download failed');
+    // PDFs are shown from a local copy, so the browser's viewer opens them whatever headers the storage server sends.
+    if(kd.k==='pdf'){ if(loadDocBody.pdf) URL.revokeObjectURL(loadDocBody.pdf); loadDocBody.pdf=URL.createObjectURL(new Blob([await res.arrayBuffer()],{type:'application/pdf'}));
+      return put(`<iframe src="${loadDocBody.pdf}" title="${esc(d.name)}"></iframe>`); }
+    if(kd.k==='html') return put(sandboxed(await res.text()));
+    const buf=await res.arrayBuffer();
+    if(kd.k==='docx'){ await loadScript('/team/vendor/mammoth-1.13.0.min.js');
+      const out=await window.mammoth.convertToHtml({arrayBuffer:buf}); const words=(out.value.replace(/<[^>]+>/g,' ').match(/\S+/g)||[]).length;
+      return put(sandboxed('<!doctype html><meta charset="utf-8"><style>body{font:14px/1.6 system-ui,sans-serif;color:#26312B;max-width:760px;margin:24px auto;padding:0 20px}img{max-width:100%}table{border-collapse:collapse}td,th{border:1px solid #ddd;padding:4px 8px}</style>'+out.value), words.toLocaleString()+' words'); }
+    if(kd.k==='pptx'){ await loadScript('/team/vendor/jszip-3.10.2.min.js');
+      const zip=await window.JSZip.loadAsync(buf), names=Object.keys(zip.files).filter(n=>/^ppt\/slides\/slide\d+\.xml$/.test(n)).sort((a,b)=>+a.match(/\d+/)[0]-+b.match(/\d+/)[0]);
+      const slides=[]; for(const n of names){ const xml=new DOMParser().parseFromString(await zip.file(n).async('string'),'application/xml');
+        const paras=[...xml.getElementsByTagName('a:p')].map(p=>[...p.getElementsByTagName('a:t')].map(t=>t.textContent).join('')).filter(x=>x.trim()); slides.push(paras); }
+      return put(`<p class="muted" style="margin-top:0">Slide text only. Open the file to see the full design.</p>`+slides.map((ps,i)=>`<div class="slide"><h4>Slide ${i+1}</h4>${ps.length?ps.map(x=>'<p>'+esc(x)+'</p>').join(''):'<p class="muted">No text on this slide.</p>'}</div>`).join(''), slides.length+' slide'+(slides.length===1?'':'s')); }
+  }catch(e){ put('<p class="muted">Could not show a preview of this file. Use Open file to view it.</p>'); }
+}
+function docMain(){
+  const q=S.docQ.trim().toLowerCase(), inProj=S.docProj!=='all'&&visIds().includes(S.docProj);
+  if(inProj) return `<div class="docs"><div class="card" style="padding:8px"><div id="doclist">${docList()}</div></div><div id="docprev">${docPreview()}</div></div>`;
+  if(q){ const hits=S.docs.filter(d=>visIds().includes(d.project)&&docMatch(d,q)); return `<div class="card" style="padding:8px">${docRows(hits,true)||'<p class="muted" style="padding:8px">No documents match.</p>'}</div>`; }
+  if(!visProjects().length) return '<div class="card"><p class="muted" style="margin:0">You do not have access to any project yet.</p></div>';
+  return `<div class="grid g3">${visProjects().map(p=>{ const ds=projDocs(p.id); return `<button class="card docproj" data-act="docproj" data-id="${p.id}"><span class="meta"><i class="dot" style="display:inline-block;background:${p.c}"></i><b>${esc(p.name)}</b></span><span class="muted">${ds.length} document${ds.length===1?'':'s'}${ds.length?' · latest '+esc(ds[0].upd):''}</span>${ds.slice(0,3).map(d=>`<span class="muted" style="font-size:12px">${esc(docBadge(d))} · ${esc(clip(d.name,48))}</span>`).join('')}</button>`; }).join('')}</div>`;
+}
+views.docs = () => { const inProj=S.docProj!=='all'&&visIds().includes(S.docProj);
+  return `<div class="toolbar"><span class="crumb">${inProj?`<button data-act="docproj" data-id="all">All projects</button><span class="muted">/</span>${esc(PR(S.docProj).name)}`:'Projects'}</span>
+  <input type="search" id="docQ" placeholder="${inProj?'Search this project':'Search all documents'}" value="${esc(S.docQ)}" aria-label="Search documents">
+  ${inProj?(can('uploadDoc')?`<label class="btn pri sp" for="upload" style="cursor:pointer">Upload document</label><input id="upload" type="file" multiple accept="${DOC_ACCEPT}" hidden>`:'<span class="sp muted">Your role cannot upload documents.</span>'):''}</div>
+  <div id="docmain">${docMain()}</div>
+  <p class="note">${inProj?'PDF, Word, PowerPoint, HTML, images, text, Markdown and CSV. Up to 50 MB each. Previews open here; use Open file for the original.':'Pick a project to see its documents.'}</p>`; };
 
 function weekStats(){
   const E=weekEntries();
@@ -1113,7 +1187,7 @@ function renderDrawer(){
     <div class="sec"><h3>Time entries</h3>${ents.length?ents.map(e=>`<div class="li">${av(e.person)}<div class="grow">${dayLbl(e.start)} ${tm(e.start)} to ${e.live?'now':tm(e.end)}</div><span class="mono">${h(emin(e))}</span></div>`).join(''):'<p class="muted" style="margin:0">No time logged yet.</p>'}</div>
   </div></div>`;
 }
-function render(){ if(!navOk([S.view])) S.view='dashboard'; if(!visChannels().some(c=>c[0]===S.channel)) S.channel='general'; renderSide(); renderTop(); const m=$('#main'); m.innerHTML=views[S.view](); renderDrawer(); if(S.view==='chat'){const b=$('#msgs'); b&&(b.scrollTop=b.scrollHeight);} }
+function render(){ if(!navOk([S.view])) S.view='dashboard'; if(!visChannels().some(c=>c[0]===S.channel)) S.channel='general'; renderSide(); renderTop(); const m=$('#main'); m.innerHTML=views[S.view](); if(S.view==='docs') loadDocBody(); renderDrawer(); if(S.view==='chat'){const b=$('#msgs'); b&&(b.scrollTop=b.scrollHeight);} }
 
 /* ---------- Sign-in (session is remembered when storage is available) ---------- */
 function showSignin(){
@@ -1137,7 +1211,11 @@ document.addEventListener('click', e=>{
   else if(a==='leadsuggest'){ const v=$('#lead-'+id).value; if(!v) return toast('Choose someone to suggest.'); suggestLead(id,v); }
   else if(a==='leadok'){ decideLead(id,true); }
   else if(a==='leadno'){ decideLead(id,false); }
-  else if(a==='gotodoc'){ S.docSel=id; S.docProj='all'; S.docQ=''; S.view='docs'; S.open=null; render(); }
+  else if(a==='gotodoc'){ const d=S.docs.find(x=>x.id===id); S.docSel=id; S.docProj=d?d.project:'all'; S.docQ=''; S.docEdit=false; S.view='docs'; S.open=null; render(); }
+  else if(a==='docproj'){ S.docProj=id; S.docQ=''; S.docEdit=false; if(id!=='all'&&!projDocs(id).some(d=>d.id===S.docSel)) S.docSel=(projDocs(id)[0]||{}).id||''; render(); }
+  else if(a==='docedit'){ S.docEdit=true; $('#docprev').innerHTML=docPreview(); loadDocBody(); const t=$('#docDescIn'); t&&t.focus(); }
+  else if(a==='doccancel'){ S.docEdit=false; $('#docprev').innerHTML=docPreview(); loadDocBody(); }
+  else if(a==='docsave'){ const t=$('#docDescIn'); setDocDesc(id, t?t.value.trim().slice(0,1000):''); }
   else if(a==='sheet'){ if(!can('uploadSheet')) return toast('Your role cannot upload task sheets.'); S.open='sheet'; renderDrawer(); }
   else if(a==='sheetexample'){ S.sheetText=SHEET_EX; S.sheetRows=null; renderDrawer(); }
   else if(a==='sheetparse'){ S.sheetText=$('#sheetText').value; S.sheetRows=checkSheet(S.sheetText); renderDrawer(); }
@@ -1164,7 +1242,7 @@ document.addEventListener('click', e=>{
   else if(a==='reopen'){ reopenTask(id); }
   else if(a==='adddep'){ addDep(S.open,$('#depSel').value); }
   else if(a==='rmdep'){ removeDep(S.open,id); }
-  else if(a==='doc'){ S.docSel=id; $('#doclist').innerHTML=docList(); $('#docprev').innerHTML=docPreview(); }
+  else if(a==='doc'){ S.docSel=id; S.docEdit=false; $('#doclist').innerHTML=docList(); $('#docprev').innerHTML=docPreview(); loadDocBody(); }
   else if(a==='rtab'){ S.reportTab=id; render(); }
   else if(a==='chan'){ S.channel=id; render(); }
   else if(a==='send'){ sendMsg(); }
@@ -1188,17 +1266,16 @@ document.addEventListener('change', e=>{
   if(id==='who'){ S.user=e.target.value; try{localStorage.setItem('goxl_user',S.user);}catch(x){} render(); }
   else if(id==='fPerson'){ S.fPerson=e.target.value; render(); }
   else if(id==='fProject'){ S.fProject=e.target.value; render(); }
-  else if(id==='docProj'){ S.docProj=e.target.value; $('#doclist').innerHTML=docList(); }
   else if(id==='assign'){ assignTask(S.open,e.target.value); }
   else if(id==='upload'){
-    [...e.target.files].forEach(f=>addDocFile(f,S.docProj==='all'?visIds()[0]:S.docProj)); e.target.value='';
+    if(S.docProj!=='all') [...e.target.files].forEach(f=>addDocFile(f,S.docProj)); e.target.value='';
   }
   else if(id==='npFiles'){
     S.npFiles=[...e.target.files]; const el=$('#npFileList'); if(el) el.textContent=S.npFiles.length?S.npFiles.map(f=>f.name).join(', '):'No files chosen';
   }
 });
 document.addEventListener('input', e=>{
-  if(e.target.id==='docQ'){ S.docQ=e.target.value; $('#doclist').innerHTML=docList(); }
+  if(e.target.id==='docQ'){ S.docQ=e.target.value; const m=$('#docmain'); if(m){ m.innerHTML=docMain(); loadDocBody(); } }
   const f=e.target.dataset&&e.target.dataset.f; if(f) setPath(draft(),f,e.target.type==='checkbox'?e.target.checked:e.target.value);
 });
 document.addEventListener('change', e=>{

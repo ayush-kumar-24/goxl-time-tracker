@@ -50,7 +50,7 @@
       sb.from('tasks').select('id,project_id,title,assignee_id,priority,status,est_hours,due_date').order('created_at'),
       sb.from('task_dependencies').select('task_id,depends_on_id'),
       sb.from('time_entries').select('*').order('started_at', { ascending: false }).limit(1000),
-      sb.from('docs').select('id,project_id,name,file_type,owner_id,storage_path,preview_text,created_at').order('created_at', { ascending: false }),
+      sb.from('docs').select('*').order('created_at', { ascending: false }),
       sb.from('messages').select('id,channel,user_id,body,created_at').order('id', { ascending: false }).limit(500),
       sb.from('lead_suggestions').select('id,project_id,nominee_id,suggested_by,status,decided_by,created_at'),
       sb.from('daily_logs').select('id,user_id,log_date,payload,submitted_at').gte('log_date', ago(45)),
@@ -90,8 +90,8 @@
       else (S.active[e.user_id] = S.active[e.user_id] || []).push({ id: e.id, task: e.task_id || '', note: e.note || '', start, hidden: !!e.hidden });   // newest first
     });
     S.docs = docs.map(d => ({
-      id: d.id, name: d.name, type: d.file_type || 'file', project: d.project_id, owner: d.owner_id || '', upd: stamp(d.created_at), path: d.storage_path,
-      body: d.preview_text || 'No text preview for this file type. Use Open file to view it.'
+      id: d.id, name: d.name, type: d.file_type || 'file', ext: extOf(d.name) || d.file_type || '', project: d.project_id, owner: d.owner_id || '', upd: stamp(d.created_at), path: d.storage_path,
+      body: d.preview_text || '', desc: d.description || '', size: Number(d.size_bytes) || 0, mime: d.mime_type || ''
     }));
     S.msgs = msgs.slice().reverse().map(m => ({ ch: m.channel, who: m.user_id, t: stamp(m.created_at), x: m.body }));
     S.leadReqs = leads.map(l => ({ id: l.id, project: l.project_id, nominee: l.nominee_id, by: l.suggested_by, status: l.status, decidedBy: l.decided_by, at: Date.parse(l.created_at) }));
@@ -200,17 +200,26 @@
   setPerm = (r, k, on) => run(() => rpc('admin_set_permission', { p_role: r, p_perm: k, p_allowed: !!on }), 'Permission updated for ' + ROLES[r] + '.');
 
   addDocFile = function (f, pid) {
+    if (f.size > MAX_DOC) { toast(f.name + ' is larger than 50 MB.'); return; }
     return run(async () => {
       if (!pid) throw new Error('Choose a project for this document first.');
       const safe = f.name.replace(/[^\w.\-]+/g, '_').slice(-120), path = pid + '/' + crypto.randomUUID() + '-' + safe;
       must(await sb.storage.from('project-docs').upload(path, f, { contentType: f.type || 'application/octet-stream' }));
       let preview = '';
       if (/\.(txt|md|csv)$/i.test(f.name)) { try { preview = (await f.text()).slice(0, 8000); } catch (_) { preview = ''; } }
-      const r = await sb.from('docs').insert({ project_id: pid, name: f.name, file_type: (f.name.split('.').pop() || 'file').toLowerCase().slice(0, 12), owner_id: S.user, storage_path: path, preview_text: preview }).select('id').single();
+      const row = { project_id: pid, name: f.name, file_type: (extOf(f.name) || 'file').slice(0, 12), owner_id: S.user, storage_path: path, preview_text: preview };
+      let r = await sb.from('docs').insert(Object.assign({ size_bytes: f.size, mime_type: f.type || '' }, row)).select('id').single();
+      if (r.error && /size_bytes|mime_type/.test(r.error.message || '')) r = await sb.from('docs').insert(row).select('id').single();   // before the docs-details migration
       if (r.error) { await sb.storage.from('project-docs').remove([path]); throw r.error; }   // do not leave a file without its record
-      S.docSel = r.data.id;
-    }, 'Uploaded ' + f.name + '.');
+      S.docSel = r.data.id; S.docProj = pid; S.docEdit = true;
+    }, 'Uploaded ' + f.name + '. Add a short description so others know what it is.');
   };
+  docUrl = async d => d.path ? must(await sb.storage.from('project-docs').createSignedUrl(d.path, 600)).signedUrl : null;
+  setDocDesc = (id, text) => run(async () => {
+    const r = must(await sb.from('docs').update({ description: text }).eq('id', id).select('id'));
+    if (!r.length) throw new Error('Only the person who uploaded this document, or a Super Admin, can change its description.');
+    S.docEdit = false;
+  }, 'Description saved.');
   openDoc = async function (id) {
     const d = S.docs.find(x => x.id === id); if (!d || !d.path) return;
     const w = window.open('about:blank', '_blank');   // opened now, while the click still counts, so it is not blocked as a pop-up
