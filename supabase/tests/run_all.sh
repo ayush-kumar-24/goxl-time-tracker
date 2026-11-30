@@ -51,6 +51,11 @@ fresh goxl_test_sched; migrate goxl_test_sched
 python3 tests/run_schedule_tests.py "$(dsn goxl_test_sched)" || rc=1
 dropdb --if-exists goxl_test_sched
 
+echo; echo "== Assistant: private chats, the daily cap, suggestions =="
+fresh goxl_test_ai; migrate goxl_test_ai
+python3 tests/run_assistant_tests.py "$(dsn goxl_test_ai)" || rc=1
+dropdb --if-exists goxl_test_ai
+
 echo; echo "== Document details =="
 fresh goxl_test_docs; migrate goxl_test_docs
 python3 tests/run_docs_tests.py "$(dsn goxl_test_docs)" || rc=1
@@ -65,6 +70,10 @@ echo; echo "== Editing and deleting messages, presence =="
 fresh goxl_test_chatedit; migrate goxl_test_chatedit
 python3 tests/run_chat_edit_tests.py "$(dsn goxl_test_chatedit)" || rc=1
 dropdb --if-exists goxl_test_chatedit
+
+echo; echo "== Assistant: conversation history trimming =="
+if command -v node >/dev/null; then node functions/assistant/history.test.mjs || rc=1
+else echo "SKIP node not installed"; fi
 
 echo; echo "== Migrations can be applied twice without error =="
 migrate goxl_test_fixed && echo "PASS migration is re-runnable" || { echo "FAIL migration is not re-runnable"; rc=1; }
