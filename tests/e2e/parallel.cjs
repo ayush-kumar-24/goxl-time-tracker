@@ -1,0 +1,95 @@
+/* Several timers at once, checked through the real page.
+ * 1. Demo mode (sample data, Ayush may run 3): DEMO_URL, default http://127.0.0.1:8100/team/index.html
+ * 2. Real sign-in on the local stack, after tests/e2e/roles.cjs has run on a fresh stack:
+ *    BASE_URL (default http://127.0.0.1:8000). The limit is set with psql, as it would be in the SQL editor.
+ */
+const { chromium } = require('playwright');
+const { execFileSync } = require('child_process');
+const DEMO = process.env.DEMO_URL || 'http://127.0.0.1:8100/team/index.html';
+const BASE = process.env.BASE_URL || 'http://127.0.0.1:8000';
+const PG = ['-h', process.env.PGHOST || '127.0.0.1', '-p', process.env.PGPORT || '5432', '-U', process.env.PGUSER || 'postgres', '-d', process.env.DB || 'goxl_local', '-Atc'];
+const sql = q => execFileSync('psql', PG.concat(q), { encoding: 'utf8' }).trim();
+let passes = 0, fails = 0;
+const ok = (n, c, d) => { if (c) { passes++; console.log('PASS ' + n); } else { fails++; console.log('FAIL ' + n + (d ? ': ' + d : '')); } };
+
+(async () => {
+  const b = await chromium.launch(); const errs = [];
+  const page = async () => { const c = await b.newContext({ viewport: { width: 1366, height: 800 } }); const p = await c.newPage(); p.on('pageerror', e => errs.push(e.message)); return p; };
+  const toast = async p => { try { await p.waitForSelector('#toast .toast', { timeout: 8000 }); return await p.locator('#toast .toast').innerText(); } catch (e) { return ''; } };
+  const act = async (p, fn) => { await p.evaluate(() => { document.getElementById('toast').innerHTML = ''; }); await fn(); return toast(p); };
+  const top = p => p.locator('#top').innerText();
+  try {
+    console.log('--- Demo mode ---');
+    const d = await page();
+    await d.goto(DEMO, { waitUntil: 'domcontentloaded' }); await d.waitForSelector('#side .nav');
+    ok('time is merged per person, but each task keeps its full time', await d.evaluate(() => {
+      const H = 60 * MIN, es = [{ person: 'x', task: 'a', start: 0, end: H }, { person: 'x', task: 'b', start: 0, end: H }, { person: 'x', task: 'c', start: 2 * H, end: 3 * H }];
+      return clockMin(es) === 120 && personMin(es, 'x') === 120 && teamMin(es) === 120 && es.filter(e => e.task === 'a').reduce((s, e) => s + emin(e), 0) === 60; }));
+    await d.selectOption('#who', 'ayush'); await d.click('#side .nav[data-id="time"]');
+    ok('Ayush sees "1 of 3 running"', /1 of 3 running/.test(await d.locator('#main').innerText()));
+    ok('top bar offers Start another', await d.locator('#top [data-act="quickstart"]').count() === 1);
+    await d.click('#top [data-act="quickstart"]');
+    ok('the running task shows as Running in the panel', /Running/.test(await d.locator('.drawer').innerText()));
+    await d.fill('#genNote', 'Standup');
+    const t2 = await act(d, () => d.click('#genform button[type=submit]'));
+    ok('a second timer starts and the first keeps running', /2 of 3 timers running/.test(t2), t2);
+    await d.click('#top [data-act="quickstart"]'); await d.fill('#genNote', 'Client call');
+    const t3 = await act(d, () => d.click('#genform button[type=submit]'));
+    ok('a third (general) timer starts', /3 of 3 timers running/.test(t3), t3);
+    ok('top bar shows "3 timers running" and Pause all, no Start another', /3 timers running/.test(await top(d)) && /Pause all/.test(await top(d)) && await d.locator('#top [data-act="quickstart"]').count() === 0);
+    await d.click('#side .nav[data-id="time"]');
+    ok('Time page lists three timers, each with its own Pause', await d.locator('#main [data-act="stopone"]').count() === 3);
+    ok('Time page says the maximum is reached', /most timers allowed \(3\)/.test(await d.locator('#main').innerText()));
+    const p1 = await act(d, () => d.click('#main [data-act="stopone"] >> nth=0'));
+    ok('pausing one leaves two', /Timer paused/.test(p1) && await d.locator('#main [data-act="stopone"]').count() === 2);
+    await d.click('#side .nav[data-id="dashboard"]');
+    ok('Overview shows Ayush with 2 timers', /Ayush Kumar\s*2 timers/.test(await d.locator('#main').innerText()));
+    await d.selectOption('#who', 'pranjal'); await d.click('#side .nav[data-id="time"]');
+    ok('everyone else still has a single timer', /Pranjal: timer\b/.test(await d.locator('#main').innerText()) && !/of \d running/.test(await d.locator('#main').innerText()));
+    await d.selectOption('#who', 'ayush');
+    const pa = await act(d, () => d.click('#top [data-act="stop"]'));
+    ok('Pause all stops both', /All timers paused/.test(pa) && await d.locator('#top .pill.run').count() === 0);
+
+    console.log('--- Real sign-in (local stack) ---');
+    const ayushId = sql("select id from public.profiles where email='ayush@goxl.test'");
+    const pid = sql("select id from public.projects order by created_at limit 1");
+    ok('stack has Ayush and a project', !!ayushId && !!pid);
+    sql(`update public.profiles set max_parallel_timers=3 where lower(email)=lower('ayush@goxl.test')`);
+    const login = async (email) => { const p = await page(); await p.goto(BASE + '/team', { waitUntil: 'domcontentloaded' }); await p.waitForSelector('#authform');
+      await p.fill('#auEmail', email); await p.fill('#auPass', 'Test-pass-1234'); await p.click('#authform button[type=submit]'); await p.waitForSelector('#side .nav'); return p; };
+    const a = await login('ayush@goxl.test');
+    for (const n of ['Parallel A', 'Parallel B']) {
+      await a.click('#side .nav[data-id="tasks"]'); await a.click('[data-act="newtask"]'); await a.fill('#nt', n);
+      await act(a, () => a.click('#newform button[type=submit]')); await a.keyboard.press('Escape');
+    }
+    await a.click('#side .nav[data-id="time"]');
+    await act(a, () => a.click('#main [data-act="start"] >> nth=0'));
+    await act(a, () => a.click('#main [data-act="start"]:not([disabled]) >> nth=0'));
+    await a.click('#top [data-act="quickstart"]'); await a.fill('#genNote', 'Design review');
+    const r3 = await act(a, () => a.click('#genform button[type=submit]'));
+    ok('Ayush runs three timers on the real database', /3 of 3 timers running/.test(r3) && sql(`select count(*) from public.time_entries where user_id='${ayushId}' and ended_at is null`) === '3', r3);
+    const forced = await a.evaluate(async () => { const cfg = window.GOXL_CONFIG, k = Object.keys(localStorage).find(x => /auth-token$/.test(x)), t = JSON.parse(localStorage.getItem(k)).access_token;
+      const r = await fetch(cfg.supabaseUrl + '/rest/v1/rpc/start_general_timer', { method: 'POST', headers: { apikey: cfg.supabaseKey, authorization: 'Bearer ' + t, 'content-type': 'application/json' }, body: JSON.stringify({ p_note: 'fourth' }) });
+      return { s: r.status, b: await r.text() }; });
+    ok('a fourth is refused by the database even from a hand-made request', forced.s >= 400 && /at most 3 timers/.test(forced.b), JSON.stringify(forced));
+    const v = await login('viraj@goxl.test'); await v.click('#side .nav[data-id="dashboard"]');
+    ok('another person sees Ayush with 3 timers', /Ayush Kumar\s*3 timers/.test(await v.locator('#main').innerText()));
+    await a.click('#side .nav[data-id="time"]');
+    const po = await act(a, () => a.click('#main [data-act="stopone"] >> nth=0'));
+    ok('pausing one on the real database leaves two', /Timer paused/.test(po) && sql(`select count(*) from public.time_entries where user_id='${ayushId}' and ended_at is null`) === '2', po);
+    const aarya = await login('aarya@goxl.test');
+    const aaryaId = sql("select id from public.profiles where email='aarya@goxl.test'");
+    await aarya.click('#top [data-act="quickstart"]'); await aarya.fill('#genNote', 'Standup');
+    await act(aarya, () => aarya.click('#genform button[type=submit]'));
+    await aarya.click('#top [data-act="stop"]').catch(() => {}); await aarya.waitForTimeout(600);
+    await aarya.click('#top [data-act="quickstart"]'); await aarya.fill('#genNote', 'Support');
+    await act(aarya, () => aarya.click('#genform button[type=submit]'));
+    await aarya.click('#top [data-act="quickstart"]').catch(() => {});
+    ok('Aarya (limit 1) still has one timer: a new one replaces the old', sql(`select count(*) from public.time_entries where user_id='${aaryaId}' and ended_at is null`) === '1');
+    await a.keyboard.press('Escape'); await a.click('#side .nav[data-id="time"]');
+    const pall = await act(a, () => a.click('#top [data-act="stop"]'));
+    ok('Pause all stops every Ayush timer', /All timers paused/.test(pall) && sql(`select count(*) from public.time_entries where user_id='${ayushId}' and ended_at is null`) === '0', pall);
+    ok('no script errors', errs.length === 0, errs.slice(0, 3).join(' | '));
+  } catch (e) { fails++; console.log('FAIL test run stopped early: ' + e.message.split('\n')[0]); }
+  await b.close(); console.log(`\nPASSED: ${passes}  FAILED: ${fails}`); process.exit(fails ? 1 : 0);
+})();
