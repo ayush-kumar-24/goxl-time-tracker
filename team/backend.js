@@ -38,7 +38,7 @@
   }
 
   /* ---------- Loading: database rows -> the shapes index.html already renders ---------- */
-  let lastSig = '', dirty = false, poll = null, channel = null;
+  let lastSig = '', dirty = false, poll = null, channel = null, pendingAlerts = null;
   const stamp = iso => { const d = new Date(iso), t = tm(d.getTime()); return isoDay(d.getTime()) === today() ? t : dMon(d.getTime()) + ' ' + t; };
 
   async function loadAll() {
@@ -51,13 +51,19 @@
       sb.from('task_dependencies').select('task_id,depends_on_id'),
       sb.from('time_entries').select('*').order('started_at', { ascending: false }).limit(1000),
       sb.from('docs').select('*').order('created_at', { ascending: false }),
-      sb.from('messages').select('id,channel,user_id,body,created_at').order('id', { ascending: false }).limit(500),
+      sb.from('messages').select('*').order('id', { ascending: false }).limit(500),
       sb.from('lead_suggestions').select('id,project_id,nominee_id,suggested_by,status,decided_by,created_at'),
       sb.from('daily_logs').select('id,user_id,log_date,payload,submitted_at').gte('log_date', ago(45)),
       sb.from('audit_log').select('id,actor_id,action,created_at').order('id', { ascending: false }).limit(30),
       sb.from('invitations').select('email,full_name,job_title,role,project_ids,created_at').is('accepted_at', null).order('created_at')
     ])).map(must);
     const [prof, perms, projs, acc, tasks, deps, ents, docs, msgs, leads, logs, aud, invs] = rs;
+    // Notifications and read markers: loaded softly, so the page still works before their migration runs.
+    const soft = async q => { try { const r = await q; return r.error ? [] : r.data; } catch (_) { return []; } };
+    const [nts, rds] = await Promise.all([
+      soft(sb.from('notifications').select('id,actor_id,channel,message_id,excerpt,created_at,read_at').order('id', { ascending: false }).limit(100)),
+      soft(sb.from('chat_reads').select('channel,last_read_at'))]);
+    rs.push(nts, rds);
     const sig = JSON.stringify(rs);
     const changed = sig !== lastSig; lastSig = sig;
 
@@ -93,7 +99,15 @@
       id: d.id, name: d.name, type: d.file_type || 'file', ext: extOf(d.name) || d.file_type || '', project: d.project_id, owner: d.owner_id || '', upd: stamp(d.created_at), path: d.storage_path,
       body: d.preview_text || '', desc: d.description || '', size: Number(d.size_bytes) || 0, mime: d.mime_type || ''
     }));
-    S.msgs = msgs.slice().reverse().map(m => ({ ch: m.channel, who: m.user_id, t: stamp(m.created_at), x: m.body }));
+    const seenMsg = S.msgs && S.msgs._live ? new Set(S.msgs.map(m => m.id)) : null;
+    const seenNotif = S.notifs && S.notifs._live ? new Set(S.notifs.map(n => n.id)) : null;
+    S.msgs = msgs.slice().reverse().map(m => ({ id: m.id, ch: m.channel, who: m.user_id, t: stamp(m.created_at), at: Date.parse(m.created_at), atIso: m.created_at, x: m.body, mentions: m.mentions || [] }));
+    S.msgs._live = true;
+    S.notifs = nts.map(n => ({ id: n.id, actor: n.actor_id || '', channel: n.channel, msg: n.message_id, excerpt: n.excerpt || '', when: stamp(n.created_at), read: !!n.read_at }));
+    S.notifs._live = true;
+    S.reads = {}; rds.forEach(r => { S.reads[r.channel] = Date.parse(r.last_read_at); });
+    // What arrived since the last check, for alerts. Nothing on the first load.
+    pendingAlerts = (seenMsg && seenNotif) ? { msgs: S.msgs.filter(m => !seenMsg.has(m.id) && m.who !== S.user), notifs: S.notifs.filter(n => !seenNotif.has(n.id) && !n.read) } : null;
     S.leadReqs = leads.map(l => ({ id: l.id, project: l.project_id, nominee: l.nominee_id, by: l.suggested_by, status: l.status, decidedBy: l.decided_by, at: Date.parse(l.created_at) }));
     // The name and date shown for a log always come from the database row, never from the stored text.
     S.logs = logs.map(l => { const p = P(l.user_id), b = l.payload || {};
@@ -116,6 +130,7 @@
   async function refresh() {
     let changed;
     try { changed = await loadAll(); } catch (e) { return; }
+    if (pendingAlerts && (pendingAlerts.msgs.length || pendingAlerts.notifs.length)) { const p = pendingAlerts; pendingAlerts = null; alertArrivals(p.msgs, p.notifs); }
     if (!changed && !dirty) return;
     if (typing()) {
       dirty = true;
@@ -256,12 +271,22 @@
 
   sendMsg = async function () {
     const i = $('#msgIn'), x = i.value.trim(); if (!x) return;
-    i.value = '';
-    const r = await sb.from('messages').insert({ channel: S.channel, user_id: S.user, body: x.slice(0, 4000) });
+    i.value = ''; const mentions = mentionsIn(x); S.mentionPick.clear(); S.mbox = null; const mb = $('#mbox'); if (mb) mb.innerHTML = '';
+    const row = { channel: S.channel, user_id: S.user, body: x.slice(0, 4000) };
+    let r = await sb.from('messages').insert(mentions.length ? Object.assign({ mentions }, row) : row);
+    if (r.error && mentions.length && /mentions/.test(r.error.message || '')) r = await sb.from('messages').insert(row);   // before the mentions migration
     if (r.error) { i.value = x; return toast(say(r.error)); }
+    if (mentions.length) toast('Sent. ' + mentions.map(id => P(id).name).join(', ') + (mentions.length === 1 ? ' was' : ' were') + ' notified.');
     try { await loadAll(); } catch (_) { return; }
     const b = $('#msgs'); if (b) { b.innerHTML = msgList(); b.scrollTop = b.scrollHeight; }
   };
+
+  persistRead = (ch, at) => {
+    S.reads[ch] = at; const m = S.msgs.filter(x => x.ch === ch && x.at === at)[0];
+    sb.from('chat_reads').upsert({ user_id: S.user, channel: ch, last_read_at: m && m.atIso ? m.atIso : new Date(at).toISOString() }, { onConflict: 'user_id,channel' }).then(() => {});
+  };
+  markNotifRead = id => { const n = S.notifs.find(x => x.id === id); if (n) n.read = true; sb.from('notifications').update({ read_at: new Date().toISOString() }).eq('id', id).then(() => {}); };
+  markAllNotifsRead = () => { S.notifs.forEach(n => { n.read = true; }); sb.from('notifications').update({ read_at: new Date().toISOString() }).is('read_at', null).then(() => {}); };
 
   saveLog = async function (log) {
     const existed = !!myLog(log.employee.date);
@@ -387,6 +412,8 @@
     S.drafts = {}; S.exec = null; S.open = null; S.view = 'dashboard'; S.channel = 'general';
     try { await loadAll(); } catch (e) { return showGate('Could not load your workspace', say(e)); }
     overlay().innerHTML = ''; render(); startLive();
+    const um = unreadTotal(), un = unreadNotifs();   // what is waiting, shown right after signing in
+    if (um || un) toast('You have ' + [um ? um + ' unread message' + (um === 1 ? '' : 's') : '', un ? un + ' new mention' + (un === 1 ? '' : 's') : ''].filter(Boolean).join(' and ') + '.');
   }
   // Another tab signed out, or the session ended: return to the sign-in screen.
   sb.auth.onAuthStateChange(ev => { if (ev === 'SIGNED_OUT' && S.user && people.length) setTimeout(() => location.reload(), 0); });
