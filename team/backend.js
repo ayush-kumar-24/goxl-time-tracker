@@ -61,11 +61,12 @@
     // Notifications, read markers and repeating tasks: loaded softly, so the page still works
     // before their migrations run.
     const soft = async q => { try { const r = await q; return r.error ? [] : (r.data || []); } catch (_) { return []; } };
-    const [nts, rds, recs] = await Promise.all([
+    const [nts, rds, recs, sugs] = await Promise.all([
       soft(sb.from('notifications').select('id,actor_id,channel,message_id,excerpt,created_at,read_at').order('id', { ascending: false }).limit(100)),
       soft(sb.from('chat_reads').select('channel,last_read_at')),
-      soft(sb.from('task_recurrences').select('*').order('created_at'))]);
-    rs.push(nts, rds, recs);
+      soft(sb.from('task_recurrences').select('*').order('created_at')),
+      soft(sb.from('ai_suggestions').select('*').gte('for_day', ago(7)).order('created_at', { ascending: false }))]);
+    rs.push(nts, rds, recs, sugs);
     const sig = JSON.stringify(rs, (k, v) => k === 'last_seen_at' ? undefined : v);   // presence alone does not redraw the page
     const changed = sig !== lastSig; lastSig = sig;
 
@@ -98,6 +99,9 @@
       if (e.ended_at) S.entries.push({ id: e.id, person: e.user_id, task: e.task_id || '', note: e.note || '', start, end: Date.parse(e.ended_at), hidden: !!e.hidden, manual: e.source === 'manual' });
       else (S.active[e.user_id] = S.active[e.user_id] || []).push({ id: e.id, task: e.task_id || '', note: e.note || '', start, hidden: !!e.hidden });   // newest first
     });
+    S.suggestions = sugs.map(x => ({
+      id: x.id, kind: x.kind, title: x.title, body: x.body || '', payload: x.payload || {}, status: x.status, day: x.for_day
+    }));
     S.recurrences = recs.map(r => ({
       id: r.id, title: r.title, project: r.project_id, who: r.assignee_id || '', est: Number(r.est_hours), priority: r.priority,
       pattern: r.pattern, days: r.days_of_week || [], from: r.starts_on || '', until: r.ends_on || '', active: !!r.active, last: r.last_run_on || ''
@@ -233,6 +237,61 @@
     'Repeat removed. The tasks already created stay.');
   // Nightly pg_cron does this; calling it on load means a repeat still appears if cron is not set up.
   materialiseRepeats = () => { rpc('materialise_recurring_tasks', { p_date: isoDay(Date.now()) }).catch(() => {}); return 0; };
+
+  /* ---------- Assistant ---------- */
+  // The Claude API key lives in the Edge Function's secrets. The browser only ever
+  // sends the person's own session token, and the function acts as that person.
+  async function callAssistant(payload) {
+    const { data: { session } } = await sb.auth.getSession();
+    if (!session) throw new Error('Your session has expired. Sign in again.');
+    const r = await fetch(CFG.supabaseUrl.replace(/\/$/, '') + '/functions/v1/assistant', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', apikey: CFG.supabaseKey, Authorization: 'Bearer ' + session.access_token },
+      body: JSON.stringify(payload)
+    });
+    let body = {};
+    try { body = await r.json(); } catch (_) { /* a gateway error with no body */ }
+    if (!r.ok || body.error) throw new Error(body.error || 'The assistant could not be reached (' + r.status + ').');
+    return body;
+  }
+
+  // The step line under the dots while we wait. Nothing is polled; it is only there so a
+  // ten-second wait does not look like a hung page.
+  const AI_WAIT = ['Reading your work', 'Checking your tasks', 'Working it out', 'Almost there'];
+  askAI = async function (text) {
+    text = String(text || '').trim(); if (!text) return;
+    S.ai.msgs.push({ role: 'user', text, at: Date.now() });
+    S.ai.draft = ''; S.ai.err = ''; S.ai.last = text; S.ai.busy = true; S.ai.step = AI_WAIT[0]; render();
+    let i = 0;
+    const tick = setInterval(() => {
+      S.ai.step = AI_WAIT[Math.min(++i, AI_WAIT.length - 1)];
+      const el = document.querySelector('#aifeed .aib .muted'); if (el) el.textContent = S.ai.step;
+    }, 2500);
+    try {
+      const r = await callAssistant({ message: text, conversation_id: S.ai.conv });
+      S.ai.conv = r.conversation_id || S.ai.conv;
+      S.ai.msgs.push({ role: 'assistant', text: r.reply || 'Done.', at: Date.now(), tools: r.tools_used || [] });
+      S.ai.busy = false; S.ai.step = '';
+      await loadAll(); dirty = false;        // it may have changed tasks, timers or time
+    } catch (e) {
+      S.ai.busy = false; S.ai.step = ''; S.ai.err = say(e);
+    }
+    clearInterval(tick); render();
+  };
+
+  refreshInsights = async function () {
+    S.sugBusy = true; S.ai.err = ''; render();
+    try {
+      await callAssistant({ mode: 'insights' });
+      await loadAll(); dirty = false;
+      const open = S.suggestions.filter(x => x.status === 'open').length;
+      toast(open ? open + ' suggestion' + (open > 1 ? 's' : '') + ' from your week.' : 'Nothing worth flagging in your week.');
+    } catch (e) { toast(say(e)); }
+    S.sugBusy = false; render();
+  };
+
+  acceptSuggestion = id => run(() => rpc('ai_accept_suggestion', { p_id: id }), 'Added.');
+  dismissSuggestion = id => run(() => rpc('ai_dismiss_suggestion', { p_id: id }), 'Dismissed.');
 
   // The database removes the task's time entries and dependencies with it (on delete cascade).
   deleteTask = tid => run(async () => { must(await sb.from('tasks').delete().eq('id', tid)); if (S.open === tid) S.open = null; },
