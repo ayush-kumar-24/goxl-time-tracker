@@ -184,6 +184,21 @@
   setPriority = (tid, v) => run(async () => must(await sb.from('tasks').update({ priority: v }).eq('id', tid)), 'Priority set to ' + PRIO[v].n + '.');
   setDue = (tid, v) => run(async () => must(await sb.from('tasks').update({ due_date: v || null }).eq('id', tid)), v ? 'Due date saved.' : 'Due date cleared.');
   assignTask = (tid, pid) => run(async () => must(await sb.from('tasks').update({ assignee_id: pid || null }).eq('id', tid)), () => pid ? 'Reassigned to ' + P(pid).name + '.' : 'Task is now unassigned.');
+  renameTask = (tid, title) => {
+    title = String(title || '').trim(); const t = T(tid);
+    if (!title) { toast('A task needs a title.'); render(); return; }
+    if (!t || title === t.title) return;
+    return run(async () => must(await sb.from('tasks').update({ title: title.slice(0, 200) }).eq('id', tid)), 'Task renamed.');
+  };
+  setEst = (tid, v) => {
+    const n = Number(v), t = T(tid);
+    if (!(n > 0)) { toast('The estimate must be more than zero.'); render(); return; }
+    if (!t || n === t.est) return;
+    return run(async () => must(await sb.from('tasks').update({ est_hours: n }).eq('id', tid)), 'Estimate saved.');
+  };
+  // The database removes the task's time entries and dependencies with it (on delete cascade).
+  deleteTask = tid => run(async () => { must(await sb.from('tasks').delete().eq('id', tid)); if (S.open === tid) S.open = null; },
+    'Task deleted. Its time entries went with it.');
   createTask = f => run(async () => {
     const t = must(await sb.from('tasks').insert({ project_id: f.project, title: f.title, assignee_id: f.who || null, est_hours: f.est, priority: f.priority, due_date: f.due || null, created_by: S.user }).select('id').single());
     S.open = t.id;

@@ -486,6 +486,14 @@ function removeDep(tid, did){ const t=T(tid); t.deps=t.deps.filter(x=>x!==did); 
 function setPriority(tid, v){ const t=T(tid); t.priority=v; audit('Priority of "'+t.title+'" set to '+PRIO[v].n); toast('Priority set to '+PRIO[v].n+'.'); render(); }
 function setDue(tid, v){ T(tid).due=v; render(); }
 function assignTask(tid, pid){ T(tid).who=pid; toast('Reassigned to '+P(pid).name+'.'); render(); }
+// Rename, re-estimate and delete: open to every signed-in member (the database allows the same).
+function renameTask(tid, title){ title=String(title||'').trim(); const t=T(tid); if(!t) return; if(!title){ toast('A task needs a title.'); render(); return; } if(title===t.title) return; const old=t.title; t.title=title.slice(0,200); audit('Renamed "'+old+'" to "'+t.title+'"'); toast('Task renamed.'); render(); }
+function setEst(tid, v){ const n=Number(v), t=T(tid); if(!t) return; if(!(n>0)){ toast('The estimate must be more than zero.'); render(); return; } if(n===t.est) return; t.est=n; toast('Estimate saved.'); render(); }
+function deleteTask(tid){ const t=T(tid); if(!t) return; stopTask(tid);
+  S.tasks=S.tasks.filter(x=>x.id!==tid); S.tasks.forEach(x=>{ x.deps=x.deps.filter(d=>d!==tid); });
+  S.entries=S.entries.filter(e=>e.task!==tid);
+  audit('Deleted task "'+t.title+'"'); if(S.open===tid) S.open=null;
+  toast('Task deleted. Its time entries went with it.'); render(); }
 function createTask(f){ const t={id:'t'+(++S.seq),title:f.title,project:f.project,who:f.who,est:f.est,status:'todo',deps:[],priority:f.priority,due:f.due}; S.tasks.push(t); audit('Added task "'+t.title+'" ('+PRIO[t.priority].n+')'); S.open=t.id; toast('Task created.'); render(); }
 function setAccess(pid, pr, on){ const p=P(pid); p.acc=on?[...new Set(p.acc.concat(pr))]:p.acc.filter(x=>x!==pr); audit(p.name+(on?' given access to ':' removed from ')+PR(pr).name); toast('Access updated for '+p.name+'.'); render(); }
 function setPerm(r, k, on){ S.perms[r][k]=on; audit(ROLES[r]+': '+PERMS.find(x=>x[0]===k)[1]+(on?' allowed':' removed')); toast('Permission updated for '+ROLES[r]+'.'); render(); }
@@ -1341,13 +1349,15 @@ function renderDrawer(){
   const cands=S.tasks.filter(x=>x.id!==t.id && !t.deps.includes(x.id) && !reaches(x.id,t.id));
   const ents=allEntries().filter(e=>e.task===t.id).sort((a,b)=>b.start-a.start).slice(0,6);
   o.innerHTML=`<div class="shade" data-act="close"><div class="drawer">
-    <div style="display:flex;justify-content:space-between;gap:12px"><div><div class="meta">${projChip(t.project)} ${statusChip(t)}</div><h2 style="margin-top:8px">${esc(t.title)}</h2></div><button class="btn sm" data-act="close" aria-label="Close">Close</button></div>
-    <div class="row2"><label class="field">Priority${can('setPriority')?`<select id="prioSel">${Object.entries(PRIO).map(([k,v])=>`<option value="${k}" ${t.priority===k?'selected':''}>${v.n}</option>`).join('')}</select>`:`<span>${prioChip(t.priority)}</span>`}</label>
-      <label class="field">Due date<input type="date" id="dueSel" value="${esc(t.due||'')}" ${can('setPriority')?'':'disabled'}></label></div>
-    <div class="row2"><label class="field">Assignee<select id="assign" ${can('reassign')?'':'disabled'}>${LIVE&&!t.who?'<option value="" selected>Unassigned</option>':''}${(LIVE?assignable(t.project).concat(people.filter(m=>m.id===t.who&&!assignable(t.project).includes(m))):activeMembers().concat(members().filter(m=>!m.on&&m.id===t.who))).map(m=>`<option value="${m.id}" ${m.id===t.who?'selected':''}>${esc(m.name)}</option>`).join('')}</select></label>
-      <div class="field">Time logged<b class="mono" style="font-size:18px;color:var(--ink)">${h(taskMin(t.id))} <span class="muted" style="font-size:12px">of ${t.est}h</span></b></div></div>
+    <div style="display:flex;justify-content:space-between;gap:12px"><div style="flex:1"><div class="meta">${projChip(t.project)} ${statusChip(t)}</div><label class="field" style="margin-top:8px">Title<input type="text" id="titleIn" value="${esc(t.title)}" maxlength="200" aria-label="Task title"></label></div><button class="btn sm" data-act="close" aria-label="Close">Close</button></div>
+    <div class="row2"><label class="field">Priority<select id="prioSel">${Object.entries(PRIO).map(([k,v])=>`<option value="${k}" ${t.priority===k?'selected':''}>${v.n}</option>`).join('')}</select></label>
+      <label class="field">Due date<input type="date" id="dueSel" value="${esc(t.due||'')}"></label></div>
+    <div class="row2"><label class="field">Assignee<select id="assign">${LIVE&&!t.who?'<option value="" selected>Unassigned</option>':''}${(LIVE?assignable(t.project).concat(people.filter(m=>m.id===t.who&&!assignable(t.project).includes(m))):activeMembers().concat(members().filter(m=>!m.on&&m.id===t.who))).map(m=>`<option value="${m.id}" ${m.id===t.who?'selected':''}>${esc(m.name)}</option>`).join('')}</select></label>
+      <label class="field">Estimate (hours)<input type="number" id="estIn" min="0.5" step="0.5" value="${t.est}"></label></div>
+    <div class="field">Time logged<b class="mono" style="font-size:18px;color:var(--ink)">${h(taskMin(t.id))} <span class="muted" style="font-size:12px">of ${t.est}h</span></b></div>
     <div style="display:flex;gap:8px;flex-wrap:wrap">
-      ${t.status!=='done'?`<button class="btn pri start" data-act="start" data-id="${t.id}" ${mine?'disabled':''}>${mine?'Timer running':'Start my timer'}</button><button class="btn" style="min-height:40px;padding:10px 16px" data-act="done" data-id="${t.id}">Mark done</button>`:`<span class="chip good">Completed</span>${t.who===S.user||can('reassign')?`<button class="btn" style="min-height:40px;padding:10px 16px" data-act="reopen" data-id="${t.id}">Reopen task</button>`:''}`}
+      ${t.status!=='done'?`<button class="btn pri start" data-act="start" data-id="${t.id}" ${mine?'disabled':''}>${mine?'Timer running':'Start my timer'}</button><button class="btn" style="min-height:40px;padding:10px 16px" data-act="done" data-id="${t.id}">Mark done</button>`:`<span class="chip good">Completed</span><button class="btn" style="min-height:40px;padding:10px 16px" data-act="reopen" data-id="${t.id}">Reopen task</button>`}
+      <button class="btn danger" style="min-height:40px;padding:10px 16px" data-act="deltask" data-id="${t.id}">Delete task</button>
     </div>
     <div class="sec"><h3>Depends on</h3>${t.deps.length?t.deps.map(id=>{const d=T(id);return `<div class="li">${av(d.who)}<div class="grow"><div>${esc(d.title)}</div><div class="muted">${esc(P(d.who).name)}</div></div>${statusChip(d)}<button class="btn sm danger" data-act="rmdep" data-id="${d.id}" aria-label="Remove dependency">Remove</button></div>`;}).join(''):'<p class="muted" style="margin:0">No dependencies.</p>'}
       <div style="display:flex;gap:8px"><select id="depSel" style="flex:1" aria-label="Add dependency"><option value="">Add a task this one waits on…</option>${cands.map(x=>`<option value="${x.id}">${esc(x.title)} (${esc(P(x.who).name.split(' ')[0])})</option>`).join('')}</select><button class="btn" data-act="adddep">Add</button></div></div>
@@ -1408,6 +1418,7 @@ document.addEventListener('click', e=>{
   else if(a==='stopone'){ pauseOne(id); }
   else if(a==='done'){ markDone(id); }
   else if(a==='reopen'){ reopenTask(id); }
+  else if(a==='deltask'){ const t=T(id); if(confirm('Delete "'+(t?t.title:'this task')+'"? Its time entries and dependencies go with it. This cannot be undone.')) deleteTask(id); }
   else if(a==='adddep'){ addDep(S.open,$('#depSel').value); }
   else if(a==='rmdep'){ removeDep(S.open,id); }
   else if(a==='doc'){ S.docSel=id; S.docEdit=false; $('#doclist').innerHTML=docList(); $('#docprev').innerHTML=docPreview(); loadDocBody(); }
@@ -1437,8 +1448,10 @@ document.addEventListener('change', e=>{
   if(d.role){ setRole(d.role,e.target.value); return; }
   if(d.acc){ const [pid,pr]=d.acc.split(':'); setAccess(pid,pr,e.target.checked); return; }
   if(d.perm){ const [r,k]=d.perm.split(':'); setPerm(r,k,e.target.checked); return; }
-  if(id==='prioSel'){ if(!can('setPriority')) return; setPriority(S.open,e.target.value); return; }
-  if(id==='dueSel'){ if(!can('setPriority')) return; setDue(S.open,e.target.value); return; }
+  if(id==='prioSel'){ setPriority(S.open,e.target.value); return; }
+  if(id==='dueSel'){ setDue(S.open,e.target.value); return; }
+  if(id==='titleIn'){ renameTask(S.open,e.target.value); return; }
+  if(id==='estIn'){ setEst(S.open,e.target.value); return; }
   if(id==='np'){ const s=$('#nw'); if(s) s.innerHTML=assignable(e.target.value).map(m=>`<option value="${m.id}">${esc(m.name)}</option>`).join(''); return; }
   if(id==='fPrio'){ S.fPrio=e.target.value; render(); return; }
   if(id==='sheetfile'){ const f=e.target.files[0]; if(!f) return; const r=new FileReader(); r.onload=()=>{ S.sheetText=String(r.result); S.sheetRows=checkSheet(S.sheetText); renderDrawer(); }; r.readAsText(f); return; }
