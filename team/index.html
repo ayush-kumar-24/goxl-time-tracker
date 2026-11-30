@@ -23,7 +23,7 @@ html,body{height:100%;margin:0}
 body{background:var(--bg);color:var(--ink);font:13px/1.55 var(--body);letter-spacing:-.005em;-webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility}
 button,select,input,textarea{font:inherit;color:inherit}
 h1,h2,h3{font-family:var(--display);margin:0;text-wrap:balance}
-.app{display:grid;grid-template-columns:224px 1fr;height:100%}
+.app{display:grid;grid-template-columns:224px 1fr;grid-template-rows:minmax(0,1fr);height:100%}
 .side{background:var(--forest-deep);color:var(--bg);display:flex;flex-direction:column;padding:16px 12px;gap:2px;overflow:auto;border-right:3px solid var(--lime)}
 .brand{display:flex;flex-direction:column;align-items:flex-start;gap:4px;padding:4px 8px 18px}
 .brand img{display:block;height:36px;width:auto}
@@ -49,7 +49,7 @@ h1,h2,h3{font-family:var(--display);margin:0;text-wrap:balance}
 .run .dot{background:var(--good);animation:pulse 1.6s infinite}
 @keyframes pulse{50%{opacity:.35}}
 @media (prefers-reduced-motion:reduce){.run .dot{animation:none}}
-main{padding:24px 28px 48px;overflow:auto;flex:1}
+main{padding:24px 28px 48px;overflow:auto;flex:1;min-height:0}
 .lead{color:var(--muted);margin:0 0 18px;max-width:72ch}
 .eyebrow{font-size:11px;font-weight:700;letter-spacing:.14em;text-transform:uppercase;color:var(--forest-mid);margin-bottom:6px}
 .grid{display:grid;gap:16px}
