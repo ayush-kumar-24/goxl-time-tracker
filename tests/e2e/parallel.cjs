@@ -41,6 +41,12 @@ const ok = (n, c, d) => { if (c) { passes++; console.log('PASS ' + n); } else { 
     await d.click('#side .nav[data-id="time"]');
     ok('Time page lists three timers, each with its own Pause', await d.locator('#main [data-act="stopone"]').count() === 3);
     ok('Time page says the maximum is reached', /most timers allowed \(3\)/.test(await d.locator('#main').innerText()));
+    const tmain = await d.locator('#main').innerText();
+    ok('the first timer is labelled as the one the team sees, the others as private', (tmain.match(/Your team sees this one/g) || []).length === 1 && (tmain.match(/Only you see this until you/g) || []).length === 2);
+    await d.selectOption('#who', 'pranjal'); await d.click('#side .nav[data-id="dashboard"]');
+    const pv = await d.locator('#main').innerText();
+    ok('a teammate sees Ayush on just one task, the first one', /Ayush Kumar\s*Ally conversation memory design/.test(pv) && !/Ayush Kumar\s*\d timers/.test(pv) && !/Standup|Client call/.test(pv));
+    await d.selectOption('#who', 'ayush'); await d.click('#side .nav[data-id="time"]');
     const p1 = await act(d, () => d.click('#main [data-act="stopone"] >> nth=0'));
     ok('pausing one leaves two', /Timer paused/.test(p1) && await d.locator('#main [data-act="stopone"]').count() === 2);
     await d.click('#side .nav[data-id="dashboard"]');
@@ -74,10 +80,27 @@ const ok = (n, c, d) => { if (c) { passes++; console.log('PASS ' + n); } else { 
       return { s: r.status, b: await r.text() }; });
     ok('a fourth is refused by the database even from a hand-made request', forced.s >= 400 && /at most 3 timers/.test(forced.b), JSON.stringify(forced));
     const v = await login('viraj@goxl.test'); await v.click('#side .nav[data-id="dashboard"]');
-    ok('another person sees Ayush with 3 timers', /Ayush Kumar\s*3 timers/.test(await v.locator('#main').innerText()));
+    let vm = await v.locator('#main').innerText();
+    ok('the Super Admin sees Ayush on one task only, the first started', /Ayush Kumar\s*Parallel A/.test(vm) && !/3 timers|Parallel B|Design review/.test(vm), vm.slice(0, 300));
+    const readAs = (p, path) => p.evaluate(async path => { const cfg = window.GOXL_CONFIG, k = Object.keys(localStorage).find(x => /auth-token$/.test(x)), t = JSON.parse(localStorage.getItem(k)).access_token;
+      const r = await fetch(cfg.supabaseUrl + path, { headers: { apikey: cfg.supabaseKey, authorization: 'Bearer ' + t } }); return r.json(); }, path);
+    const peek = await readAs(v, `/rest/v1/time_entries?select=id&user_id=eq.${ayushId}&ended_at=is.null`);
+    ok('even a hand-made request shows the Super Admin only one running Ayush timer', peek.length === 1, JSON.stringify(peek));
+    const bRow = await readAs(v, `/rest/v1/tasks?select=status&title=eq.Parallel%20B`);
+    ok('the hidden task is not shown as In progress', bRow.length === 1 && bRow[0].status === 'todo', JSON.stringify(bRow));
+    await a.click('#side .nav[data-id="tasks"]'); await a.click('.tcard:has-text("Parallel B")');
+    await act(a, () => a.click('.drawer [data-act="done"]')); await a.keyboard.press('Escape');
+    await v.reload({ waitUntil: 'domcontentloaded' }); await v.waitForSelector('#side .nav'); await v.click('#side .nav[data-id="tasks"]');
+    const doneCol = await v.locator('.board .col').nth(3).innerText();
+    ok('after Ayush marks it done, the Super Admin sees it in Done', /Parallel B/.test(doneCol), doneCol.slice(0, 200));
+    const bTime = await readAs(v, `/rest/v1/time_entries?select=id,task_id&user_id=eq.${ayushId}&task_id=not.is.null`);
+    ok('and its time entry becomes visible', bTime.some(x => x.task_id === sql("select id from public.tasks where title='Parallel B'")), JSON.stringify(bTime));
     await a.click('#side .nav[data-id="time"]');
     const po = await act(a, () => a.click('#main [data-act="stopone"] >> nth=0'));
-    ok('pausing one on the real database leaves two', /Timer paused/.test(po) && sql(`select count(*) from public.time_entries where user_id='${ayushId}' and ended_at is null`) === '2', po);
+    ok('pausing the visible one leaves one running', /Timer paused/.test(po) && sql(`select count(*) from public.time_entries where user_id='${ayushId}' and ended_at is null`) === '1', po);
+    await v.reload({ waitUntil: 'domcontentloaded' }); await v.waitForSelector('#side .nav'); await v.click('#side .nav[data-id="dashboard"]');
+    vm = await v.locator('#main').innerText();
+    ok('the next timer becomes the one the team sees', /Ayush Kumar\s*Design review/.test(vm), vm.slice(0, 300));
     const aarya = await login('aarya@goxl.test');
     const aaryaId = sql("select id from public.profiles where email='aarya@goxl.test'");
     if (await aarya.locator('#top [data-act="stop"]').count()) { await act(aarya, () => aarya.click('#top [data-act="stop"]')); }
@@ -89,7 +112,7 @@ const ok = (n, c, d) => { if (c) { passes++; console.log('PASS ' + n); } else { 
     ok('Aarya (limit 1) still has one timer: a new one replaces the old', sql(`select count(*) from public.time_entries where user_id='${aaryaId}' and ended_at is null`) === '1');
     await a.keyboard.press('Escape'); await a.click('#side .nav[data-id="time"]');
     const pall = await act(a, () => a.click('#top [data-act="stop"]'));
-    ok('Pause all stops every Ayush timer', /All timers paused/.test(pall) && sql(`select count(*) from public.time_entries where user_id='${ayushId}' and ended_at is null`) === '0', pall);
+    ok('pausing from the top bar stops the last Ayush timer', /paused/.test(pall) && sql(`select count(*) from public.time_entries where user_id='${ayushId}' and ended_at is null`) === '0', pall);
     ok('no script errors', errs.length === 0, errs.slice(0, 3).join(' | '));
   } catch (e) { fails++; console.log('FAIL test run stopped early: ' + e.message.split('\n')[0]); }
   await b.close(); console.log(`\nPASSED: ${passes}  FAILED: ${fails}`); process.exit(fails ? 1 : 0);
