@@ -255,19 +255,28 @@
     return body;
   }
 
+  // The step line under the dots while we wait. Nothing is polled; it is only there so a
+  // ten-second wait does not look like a hung page.
+  const AI_WAIT = ['Reading your work', 'Checking your tasks', 'Working it out', 'Almost there'];
   askAI = async function (text) {
     text = String(text || '').trim(); if (!text) return;
-    S.ai.msgs.push({ role: 'user', text }); S.ai.draft = ''; S.ai.err = ''; S.ai.busy = true; render();
+    S.ai.msgs.push({ role: 'user', text, at: Date.now() });
+    S.ai.draft = ''; S.ai.err = ''; S.ai.last = text; S.ai.busy = true; S.ai.step = AI_WAIT[0]; render();
+    let i = 0;
+    const tick = setInterval(() => {
+      S.ai.step = AI_WAIT[Math.min(++i, AI_WAIT.length - 1)];
+      const el = document.querySelector('#aifeed .aib .muted'); if (el) el.textContent = S.ai.step;
+    }, 2500);
     try {
       const r = await callAssistant({ message: text, conversation_id: S.ai.conv });
       S.ai.conv = r.conversation_id || S.ai.conv;
-      S.ai.msgs.push({ role: 'assistant', text: r.reply || 'Done.' });
-      S.ai.busy = false;
+      S.ai.msgs.push({ role: 'assistant', text: r.reply || 'Done.', at: Date.now(), tools: r.tools_used || [] });
+      S.ai.busy = false; S.ai.step = '';
       await loadAll(); dirty = false;        // it may have changed tasks, timers or time
     } catch (e) {
-      S.ai.busy = false; S.ai.err = say(e);
+      S.ai.busy = false; S.ai.step = ''; S.ai.err = say(e);
     }
-    render();
+    clearInterval(tick); render();
   };
 
   refreshInsights = async function () {
