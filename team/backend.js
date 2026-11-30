@@ -64,7 +64,7 @@
       soft(sb.from('notifications').select('id,actor_id,channel,message_id,excerpt,created_at,read_at').order('id', { ascending: false }).limit(100)),
       soft(sb.from('chat_reads').select('channel,last_read_at'))]);
     rs.push(nts, rds);
-    const sig = JSON.stringify(rs);
+    const sig = JSON.stringify(rs, (k, v) => k === 'last_seen_at' ? undefined : v);   // presence alone does not redraw the page
     const changed = sig !== lastSig; lastSig = sig;
 
     people.length = 0;
@@ -73,6 +73,7 @@
       cap: Number(p.weekly_capacity_hours), member: Number(p.weekly_capacity_hours) > 0, c: 'var(--c' + ((i % 7) + 1) + ')',
       rk: p.role, on: p.status === 'active', status: p.status,
       par: Number(p.max_parallel_timers) || 1,   // timers this person may run at once (set in the SQL editor)
+      seen: p.last_seen_at ? Date.parse(p.last_seen_at) : 0,   // for the online dot
       acc: acc.filter(a => a.user_id === p.id).map(a => a.project_id)
     }));
     projects.length = 0;
@@ -101,7 +102,7 @@
     }));
     const seenMsg = S.msgs && S.msgs._live ? new Set(S.msgs.map(m => m.id)) : null;
     const seenNotif = S.notifs && S.notifs._live ? new Set(S.notifs.map(n => n.id)) : null;
-    S.msgs = msgs.slice().reverse().map(m => ({ id: m.id, ch: m.channel, who: m.user_id, t: stamp(m.created_at), at: Date.parse(m.created_at), atIso: m.created_at, x: m.body, mentions: m.mentions || [] }));
+    S.msgs = msgs.slice().reverse().map(m => ({ id: m.id, ch: m.channel, who: m.user_id, t: stamp(m.created_at), at: Date.parse(m.created_at), atIso: m.created_at, x: m.body, mentions: m.mentions || [], edited: !!m.edited_at }));
     S.msgs._live = true;
     S.notifs = nts.map(n => ({ id: n.id, actor: n.actor_id || '', channel: n.channel, msg: n.message_id, excerpt: n.excerpt || '', when: stamp(n.created_at), read: !!n.read_at }));
     S.notifs._live = true;
@@ -131,6 +132,7 @@
     let changed;
     try { changed = await loadAll(); } catch (e) { return; }
     if (pendingAlerts && (pendingAlerts.msgs.length || pendingAlerts.notifs.length)) { const p = pendingAlerts; pendingAlerts = null; alertArrivals(p.msgs, p.notifs); }
+    paintPresence();
     if (!changed && !dirty) return;
     if (typing()) {
       dirty = true;
@@ -271,7 +273,8 @@
 
   sendMsg = async function () {
     const i = $('#msgIn'), x = i.value.trim(); if (!x) return;
-    i.value = ''; const mentions = mentionsIn(x); S.mentionPick.clear(); S.mbox = null; const mb = $('#mbox'); if (mb) mb.innerHTML = '';
+    if (x.length > MAX_MSG) return toast('That message is too long: ' + x.length + ' characters. The limit is ' + MAX_MSG + '. Split it, or upload it to Docs.');
+    i.value = ''; i.style.height = ''; const mentions = mentionsIn(x); S.mentionPick.clear(); S.mbox = null; const mb = $('#mbox'); if (mb) mb.innerHTML = '';
     const row = { channel: S.channel, user_id: S.user, body: x.slice(0, 4000) };
     let r = await sb.from('messages').insert(mentions.length ? Object.assign({ mentions }, row) : row);
     if (r.error && mentions.length && /mentions/.test(r.error.message || '')) r = await sb.from('messages').insert(row);   // before the mentions migration
@@ -280,6 +283,20 @@
     try { await loadAll(); } catch (_) { return; }
     const b = $('#msgs'); if (b) { b.innerHTML = msgList(); b.scrollTop = b.scrollHeight; }
   };
+
+  saveMsgEdit = (id, text) => run(async () => {
+    const r = must(await sb.from('messages').update({ body: text }).eq('id', id).select('id'));
+    if (!r.length) throw new Error('Only the person who wrote a message can edit it.');
+    S.editing = null;
+  }, 'Message updated.');
+  deleteMsg = id => run(async () => {
+    const r = must(await sb.from('messages').delete().eq('id', id).select('id'));
+    if (!r.length) throw new Error('Only the person who wrote a message, or a Super Admin, can delete it.');
+  }, 'Message deleted.');
+  // Presence: check in now, every minute, and whenever the tab comes back into view.
+  const touch = () => { if (!document.hidden) sb.rpc('touch_presence').then(() => {}, () => {}); };
+  setInterval(touch, 60000);
+  document.addEventListener('visibilitychange', touch);
 
   persistRead = (ch, at) => {
     S.reads[ch] = at; const m = S.msgs.filter(x => x.ch === ch && x.at === at)[0];
@@ -411,7 +428,7 @@
     const d = new Date(); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() - ((d.getDay() + 6) % 7)); WEEK0 = d.getTime();
     S.drafts = {}; S.exec = null; S.open = null; S.view = 'dashboard'; S.channel = 'general';
     try { await loadAll(); } catch (e) { return showGate('Could not load your workspace', say(e)); }
-    overlay().innerHTML = ''; render(); startLive();
+    overlay().innerHTML = ''; touch(); render(); startLive();
     const um = unreadTotal(), un = unreadNotifs();   // what is waiting, shown right after signing in
     if (um || un) toast('You have ' + [um ? um + ' unread message' + (um === 1 ? '' : 's') : '', un ? un + ' new mention' + (un === 1 ? '' : 's') : ''].filter(Boolean).join(' and ') + '.');
   }
