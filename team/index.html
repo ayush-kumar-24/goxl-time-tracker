@@ -256,6 +256,51 @@ td.wrapc{white-space:normal;min-width:160px;max-width:240px}
   .top,main{padding-left:16px;padding-right:16px}
 }
 @media (max-width:480px){.g4,.g3,.fg4{grid-template-columns:1fr}.chart,.xl{gap:8px}}
+
+/* WhatsApp-style chat comforts */
+.room{position:relative}
+.msgs{gap:2px}
+.msg{padding:6px 8px;border-radius:var(--r)}
+.msg:hover{background:rgba(0,0,0,.025)}
+.msg.cont{padding-top:1px;padding-bottom:1px}
+.msg.cont .mhead{display:none}
+.avsp{width:26px;flex:none;font:10px var(--mono);color:var(--muted);opacity:0;padding-top:3px;text-align:right}
+.msg.cont:hover .avsp{opacity:1}
+.daysep,.newsep{display:flex;align-items:center;gap:10px;margin:14px 0 6px;font-size:11.5px;color:var(--muted)}
+.daysep::before,.daysep::after{content:'';flex:1;border-top:1px solid var(--line)}
+.daysep span{background:var(--bg);border:1px solid var(--line);border-radius:999px;padding:2px 10px;font-weight:600}
+.newsep{color:var(--bad);font-weight:700}
+.newsep::after{content:'';flex:1;border-top:1px solid var(--bad)}
+.jump{position:absolute;right:18px;bottom:78px;width:40px;height:40px;border-radius:50%;border:1px solid var(--line);background:var(--panel);box-shadow:0 4px 14px rgba(0,0,0,.15);cursor:pointer;display:flex;align-items:center;justify-content:center;font-size:18px;color:var(--forest-deep);transition:transform .15s,opacity .15s;z-index:3}
+.jump[hidden]{display:none}
+.jump:hover{transform:translateY(-2px)}
+.jump .n{position:absolute;top:-6px;right:-6px;background:var(--lime);color:var(--forest-deep);border-radius:999px;font-size:10.5px;font-weight:700;min-width:18px;height:18px;padding:0 5px;display:flex;align-items:center;justify-content:center}
+.jump .n:empty{display:none}
+.quote{display:block;text-align:left;width:100%;max-width:70ch;margin:4px 0 2px;padding:5px 9px;border:0;border-left:3px solid var(--lime-deep,#9ab800);background:rgba(0,0,0,.04);border-radius:4px;font:inherit;font-size:12px;color:var(--muted);cursor:pointer;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.quote b{color:var(--ink);margin-right:6px}
+.rxs{display:flex;gap:4px;flex-wrap:wrap;margin-top:4px}
+.rx{border:1px solid var(--line);background:var(--panel);border-radius:999px;padding:1px 8px;font-size:12px;cursor:pointer;line-height:1.6}
+.rx.mine{border-color:var(--forest-mid);background:rgba(200,230,0,.18)}
+.rxpick{position:absolute;top:-38px;right:0;background:var(--panel);border:1px solid var(--line);border-radius:999px;box-shadow:0 4px 14px rgba(0,0,0,.12);padding:3px 6px;display:flex;gap:2px;z-index:4}
+.rxpick button{border:0;background:none;font-size:18px;cursor:pointer;padding:2px 4px;border-radius:6px}
+.rxpick button:hover{background:var(--bg);transform:scale(1.2)}
+.compose{flex-wrap:wrap}
+.replybar{flex-basis:100%;background:var(--bg);border-left:3px solid var(--lime);border-radius:var(--r);padding:6px 10px;font-size:12px;display:flex;gap:8px;align-items:center;min-width:0}
+.replybar .grow{overflow:hidden;white-space:nowrap;text-overflow:ellipsis;color:var(--muted)}
+.replybar button{border:0;background:none;cursor:pointer;font-size:15px;color:var(--muted)}
+.srch{display:flex;align-items:center;gap:8px;border:1px solid var(--line);background:var(--bg);border-radius:var(--r);padding:6px 10px;color:var(--muted);cursor:pointer;font:inherit;font-size:12.5px;min-width:200px}
+.srch kbd{margin-left:auto}
+kbd{font:10.5px var(--mono);border:1px solid var(--line);border-bottom-width:2px;border-radius:4px;padding:0 5px;background:var(--panel);color:var(--muted)}
+#pal{position:fixed;inset:0;background:rgba(10,25,15,.35);display:flex;justify-content:center;align-items:flex-start;padding-top:12vh;z-index:60}
+#pal[hidden]{display:none}
+.palbox{width:min(600px,92vw);background:var(--panel);border-radius:12px;box-shadow:0 20px 50px rgba(0,0,0,.3);overflow:hidden}
+.palbox input{width:100%;border:0;border-bottom:1px solid var(--line);padding:16px 18px;font:inherit;font-size:15px;outline:none;background:transparent}
+.palres{max-height:52vh;overflow:auto;padding:6px}
+.palres .grp{font-size:10.5px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);padding:8px 10px 4px;font-weight:700}
+.palres button{display:flex;gap:10px;align-items:center;width:100%;border:0;background:none;text-align:left;padding:8px 10px;border-radius:8px;font:inherit;cursor:pointer;color:var(--ink)}
+.palres button.sel{background:rgba(200,230,0,.22)}
+.palres .sub{margin-left:auto;font-size:11.5px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:45%}
+.palfoot{border-top:1px solid var(--line);padding:7px 12px;font-size:11px;color:var(--muted);display:flex;gap:14px}
 </style>
 </head>
 <body>
@@ -1270,27 +1315,43 @@ function fmtMsg(raw, ids){
   flushPara(); flushList();
   return out.join('');
 }
-function msgHTML(m){
+function msgHTML(m, cont){
   const ids = (m.mentions || []).filter(id => people.some(p => p.id === id)).sort((a, b) => P(b).name.length - P(a).name.length);
   const key = String(m.id || ''), long = m.x.length > 700 || m.x.split('\n').length > 12, open = S.expanded.has(key);
   const mine = m.who === S.user, canDel = mine || P(S.user).rk === 'super_admin', editing = S.editing === key;
-  const acts = !editing && (mine || canDel) && m.id ? `<span class="mact">${mine?`<button data-act="msgedit" data-id="${esc(key)}" aria-label="Edit message">Edit</button>`:''}<button class="del" data-act="msgdel" data-id="${esc(key)}" aria-label="Delete message">Delete</button></span>` : '';
+  const acts = !editing && m.id ? `<span class="mact">${FEAT.react?`<button data-act="rxopen" data-id="${esc(key)}" aria-label="React" title="React">😊</button>`:''}${FEAT.reply?`<button data-act="reply" data-id="${esc(key)}" aria-label="Reply" title="Reply">↩ Reply</button>`:''}<button data-act="copymsg" data-id="${esc(key)}" aria-label="Copy text" title="Copy text">Copy</button>${mine?`<button data-act="msgedit" data-id="${esc(key)}" aria-label="Edit message">Edit</button>`:''}${canDel?`<button class="del" data-act="msgdel" data-id="${esc(key)}" aria-label="Delete message">Delete</button>`:''}${S.rxFor===key?rxPicker(key):''}</span>` : '';
+  const q = m.reply && S.msgs.find(x => String(x.id) === String(m.reply));
+  const quote = m.reply ? `<button class="quote" data-act="jumpmsg" data-id="${esc(String(m.reply))}">${q?`<b>${esc(P(q.who).name)}</b>${esc(clip(q.x.replace(/\s+/g,' '),90))}`:'<i>Original message was deleted</i>'}</button>` : '';
+  const rx = m.rx ? Object.entries(m.rx).filter(([,ids]) => ids.length) : [];
+  const rxs = rx.length ? `<div class="rxs">${rx.map(([e,ids]) => `<button class="rx ${ids.includes(S.user)?'mine':''}" data-act="rx" data-id="${esc(key)}" data-e="${e}" title="${esc(ids.map(i=>P(i).name).join(', '))}">${e} ${ids.length}</button>`).join('')}</div>` : '';
   const body = editing
     ? `<div class="medit"><textarea id="msgEdit" maxlength="${MAX_MSG}" aria-label="Edit message">${esc(m.x)}</textarea><div style="display:flex;gap:8px;margin-top:6px"><button class="btn pri sm" data-act="msgsave" data-id="${esc(key)}">Save</button><button class="btn sm" data-act="msgcancel">Cancel</button><span class="muted" style="font-size:12px;align-self:center">Enter to save · Shift+Enter for a new line · Esc to cancel</span></div></div>`
     : `<div class="mtext ${long && !open ? 'clamp' : ''}">${fmtMsg(m.x, ids)}</div>${long ? `<button class="more" data-act="msgmore" data-id="${esc(key)}">${open ? 'Show less' : 'Show more'}</button>` : ''}`;
-  return `<div class="msg ${ids.includes(S.user) ? 'forme' : ''}" data-mid="${esc(key)}">${av(m.who)}<div class="grow"><b>${esc(P(m.who).name)}</b><span class="t">${esc(m.t)}</span>${m.edited?'<span class="ed">(edited)</span>':''}${body}</div>${acts}</div>`;
+  const tShort = String(m.t).replace(/^.* (?=\d)/, '');
+  return `<div class="msg ${ids.includes(S.user) ? 'forme' : ''} ${cont ? 'cont' : ''}" data-mid="${esc(key)}">${cont ? `<span class="avsp">${esc(tShort)}</span>` : av(m.who)}<div class="grow"><span class="mhead"><b>${esc(P(m.who).name)}</b><span class="t">${esc(tShort)}</span></span>${m.edited?'<span class="ed">(edited)</span>':''}${quote}${body}${rxs}</div>${acts}</div>`;
 }
 S.editing = null;
 // Editing and deleting messages. Live mode replaces both with database calls.
 let saveMsgEdit = (id, text) => { const m = S.msgs.find(x => String(x.id) === String(id)); if (!m) return; if (text !== m.x){ m.x = text; m.edited = true; } S.editing = null; toast('Message updated.'); refreshMsgs(); };
 let deleteMsg = id => { S.msgs = S.msgs.filter(x => String(x.id) !== String(id)); S.notifs = S.notifs.filter(n => String(n.msg) !== String(id)); toast('Message deleted.'); refreshMsgs(); renderSide(); renderTop(); };
 function refreshMsgs(keepScroll){ const b=$('#msgs'); if(!b) return; const st=b.scrollTop, atEnd=b.scrollHeight-b.scrollTop-b.clientHeight<40; b.innerHTML=msgList(); b.scrollTop=keepScroll||!atEnd?st:b.scrollHeight; }
+const dayLabel = at => { const d = new Date(at), t = new Date(), y = new Date(); y.setDate(t.getDate() - 1);
+  if (d.toDateString() === t.toDateString()) return 'Today'; if (d.toDateString() === y.toDateString()) return 'Yesterday';
+  return d.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', year: d.getFullYear() === t.getFullYear() ? undefined : 'numeric' }); };
 function msgList(){
   const ms=S.msgs.filter(m=>m.ch===S.channel);
-  return ms.map(msgHTML).join('') || '<p class="muted">No messages yet.</p>';
+  if(!ms.length) return '<p class="muted" style="margin:auto;text-align:center">No messages yet. Say hello 👋</p>';
+  const from=S.newFrom[S.channel]||0, out=[]; let prev=null, day='', divided=false;
+  ms.forEach(m=>{
+    const d=m.at?dayLabel(m.at):''; if(d&&d!==day){ out.push(`<div class="daysep"><span>${esc(d)}</span></div>`); day=d; prev=null; }
+    if(!divided&&from&&m.who!==S.user&&(m.at||0)>from){ out.push('<div class="newsep" id="newsep">New messages</div>'); divided=true; prev=null; }
+    const cont=prev&&prev.who===m.who&&m.at&&prev.at&&m.at-prev.at<5*60000&&!m.reply;
+    out.push(msgHTML(m,cont)); prev=m;
+  });
+  return out.join('');
 }
 views.chat = () => `<div class="chat"><div class="card chans" style="padding:8px">${visChannels().map(([id,n])=>{ const u=id===S.channel?0:unreadIn(id); return `<button data-act="chan" data-id="${id}" aria-current="${S.channel===id}"># ${esc(n)}${u?`<span class="cnt" aria-label="${u} unread">${cap99(u)}</span>`:''}</button>`; }).join('')}</div>
-  <div class="card room"><div class="msgs" id="msgs">${msgList()}</div><div class="compose"><div id="mbox"></div><textarea id="msgIn" rows="1" autocomplete="off" placeholder="Message #${esc(LIVE?chanName(S.channel):S.channel)}  (Shift+Enter for a new line)" aria-label="Message"></textarea><button class="btn pri" data-act="send">Send</button></div></div></div>`;
+  <div class="card room"><div class="msgs" id="msgs">${msgList()}</div><button class="jump" id="jumpBtn" data-act="jump" hidden aria-label="Jump to the latest message" title="Jump to the latest message">↓<span class="n"></span></button><div class="compose">${replyBar()}<div id="mbox"></div><textarea id="msgIn" rows="1" autocomplete="off" placeholder="Message #${esc(LIVE?chanName(S.channel):S.channel)}  (Shift+Enter for a new line)" aria-label="Message"></textarea><button class="btn pri" data-act="send">Send</button></div></div></div>`;
 // The @mention picker under the message box.
 function mentionQuery(){ const i=$('#msgIn'); if(!i) return null; const before=i.value.slice(0, i.selectionStart); const m=/(^|\s)@([^\s@]{0,30})$/.exec(before); return m ? {q:m[2].toLowerCase(), start:before.length-m[2].length-1} : null; }
 function renderMbox(){
@@ -1373,7 +1434,7 @@ function renderTop(){
   const pill=rs.length>1?`<button class="pill run" style="border:0;cursor:pointer" data-act="nav" data-id="time" title="See all running timers"><span class="dot"></span>${rs.length} timers running</button>`
     :a?`<span class="pill run"><span class="dot"></span>${esc(entryTitle(a))} <b class="mono" data-start="${a.start}">${clock(Date.now()-a.start)}</b></span>`:'';
   const nb=unreadNotifs();
-  $('#top').innerHTML=`<h1>${TITLE[S.view]}</h1><button class="bell" data-act="notifs" aria-label="Notifications${nb?', '+nb+' unread':''}">${BELL}${nb?`<span class="n">${cap99(nb)}</span>`:''}</button>${a?`${pill}<button class="btn start pause" data-act="stop">${rs.length>1?'Pause all':'Pause'}</button>${rs.length<max?'<button class="btn pri start" data-act="quickstart">Start another</button>':''}`
+  $('#top').innerHTML=`<h1>${TITLE[S.view]}</h1><button class="srch" data-act="search" aria-label="Quick search (Ctrl+K)">🔍 Search<kbd>Ctrl K</kbd></button><button class="bell" data-act="notifs" aria-label="Notifications${nb?', '+nb+' unread':''}">${BELL}${nb?`<span class="n">${cap99(nb)}</span>`:''}</button>${a?`${pill}<button class="btn start pause" data-act="stop">${rs.length>1?'Pause all':'Pause'}</button>${rs.length<max?'<button class="btn pri start" data-act="quickstart">Start another</button>':''}`
      :(resume || (P(S.user).member||mineOpen?`${pwPill}<button class="btn pri start" data-act="quickstart">Start timer</button>`:pwPill))}
    ${LIVE?'':`<label>Viewing as <select id="who">${people.filter(p=>p.on).map(p=>`<option value="${p.id}" ${p.id===S.user?'selected':''}>${esc(p.name)}</option>`).join('')}</select></label>`}`;
 }
@@ -1441,7 +1502,7 @@ function renderDrawer(){
     <div class="sec"><h3>Time entries</h3>${ents.length?ents.map(e=>`<div class="li">${av(e.person)}<div class="grow">${dayLbl(e.start)} ${tm(e.start)} to ${e.live?'now':tm(e.end)}</div><span class="mono">${h(emin(e))}</span></div>`).join(''):'<p class="muted" style="margin:0">No time logged yet.</p>'}</div>
   </div></div>`;
 }
-function render(){ if(!navOk([S.view])) S.view='dashboard'; if(!visChannels().some(c=>c[0]===S.channel)) S.channel='general'; if(S.view==='chat') markChannelRead(S.channel); renderSide(); renderTop(); const m=$('#main'); m.innerHTML=views[S.view](); if(S.view==='docs') loadDocBody(); renderDrawer(); if(S.view==='chat'){const b=$('#msgs'); b&&(b.scrollTop=b.scrollHeight);} }
+function render(){ if(!navOk([S.view])) S.view='dashboard'; if(!visChannels().some(c=>c[0]===S.channel)) S.channel='general'; if(S.view==='chat'){ if(S.newFor!==S.channel){ S.newFor=S.channel; S.newFrom[S.channel]=unreadIn(S.channel)?lastRead(S.channel):0; } markChannelRead(S.channel); } else S.newFor=null; renderSide(); renderTop(); const m=$('#main'); m.innerHTML=views[S.view](); if(S.view==='docs') loadDocBody(); renderDrawer(); if(S.view==='chat') afterChatRender(); }
 
 /* ---------- Sign-in (session is remembered when storage is available) ---------- */
 function showSignin(){
@@ -1547,7 +1608,8 @@ document.addEventListener('change', e=>{
   }
 });
 document.addEventListener('input', e=>{
-  if(e.target.id==='msgIn'){ growBox(e.target); renderMbox(); }
+  if(e.target.id==='msgIn'){ growBox(e.target); renderMbox(); S.drafts[S.channel]=e.target.value; paintJump(); }
+  if(e.target.id==='palIn'){ S.pal.q=e.target.value; S.pal.sel=0; paintPal(); }
   if(e.target.id==='docQ'){ S.docQ=e.target.value; const m=$('#docmain'); if(m){ m.innerHTML=docMain(); loadDocBody(); } }
   const f=e.target.dataset&&e.target.dataset.f; if(f) setPath(draft(),f,e.target.type==='checkbox'?e.target.checked:e.target.value);
 });
@@ -1577,12 +1639,95 @@ function sendMsg(){
   const i=$('#msgIn'); const x=i.value.trim(); if(!x) return;
   if(x.length>MAX_MSG) return toast('That message is too long: '+x.length+' characters. The limit is '+MAX_MSG+'. Split it, or upload it to Docs.');
   i.style.height='';
-  const mentions=mentionsIn(x), m={id:'m'+(++S.seq),ch:S.channel,who:S.user,t:tm(Date.now()),at:Date.now(),x,mentions};
+  const mentions=mentionsIn(x), m={id:'m'+(++S.seq),ch:S.channel,who:S.user,t:tm(Date.now()),at:Date.now(),x,mentions,reply:S.replyTo||null};
+  S.replyTo=null; delete S.drafts[S.channel]; S.newFrom[S.channel]=0; const rb=$('#replybar'); if(rb) rb.remove();
   S.msgs.push(m); i.value=''; S.mentionPick.clear(); const mb=$('#mbox'); if(mb) mb.innerHTML=''; S.mbox=null;
   mentions.filter(id=>channelMembers(S.channel).some(p=>p.id===id)).forEach(id=>S.notifs.unshift({id:'n'+(++S.seq),user:id,actor:S.user,channel:S.channel,msg:m.id,excerpt:x.slice(0,160),when:tm(Date.now()),read:false}));
   if(mentions.length) toast('Sent. '+mentions.map(id=>P(id).name).join(', ')+(mentions.length===1?' was':' were')+' notified.');
   const b=$('#msgs'); b.innerHTML=msgList(); b.scrollTop=b.scrollHeight;
 }
+
+/* ---------- Chat comforts (WhatsApp-style) and quick search ---------- */
+// Reply and reactions need two small database additions; until then they run in the demo only.
+const FEAT = { reply: !LIVE, react: !LIVE };
+const RX = ['👍','❤️','😂','🎉','🙏','✅'];
+S.newFrom = {}; S.newFor = null; S.drafts = {}; S.replyTo = null; S.rxFor = null; S.seenTo = {};
+const rxPicker = key => `<span class="rxpick" role="menu">${RX.map(e => `<button data-act="rx" data-id="${esc(key)}" data-e="${e}" aria-label="React ${e}">${e}</button>`).join('')}</span>`;
+function replyBar(){ const m = S.replyTo && S.msgs.find(x => String(x.id) === String(S.replyTo)); if (!m) return '';
+  return `<div class="replybar" id="replybar"><b>↩ ${esc(P(m.who).name)}</b><span class="grow">${esc(clip(m.x.replace(/\s+/g,' '), 120))}</span><button data-act="noreply" aria-label="Cancel reply">✕</button></div>`; }
+const chanMsgs = () => S.msgs.filter(m => m.ch === S.channel);
+const latestAt = () => chanMsgs().reduce((a, m) => Math.max(a, m.at || 0), 0);
+function paintJump(){
+  const b = $('#msgs'), j = $('#jumpBtn'); if (!b || !j) return;
+  const cp = document.querySelector('.room .compose'), bt = (cp ? cp.offsetHeight : 62) + 14 + 'px'; if (j.style.bottom !== bt) j.style.bottom = bt;
+  const away = b.scrollHeight - b.scrollTop - b.clientHeight;
+  if (away < 60) S.seenTo[S.channel] = latestAt();
+  const seen = S.seenTo[S.channel] || 0, n = chanMsgs().filter(m => m.who !== S.user && (m.at || 0) > seen).length;
+  j.hidden = away < 300 && !n;
+  const t = n ? cap99(n) : '', c = j.querySelector('.n'); if (c.textContent !== t) c.textContent = t;
+  const al = n ? `${n} new message${n>1?'s':''}. Jump to the latest` : 'Jump to the latest message'; if (j.getAttribute('aria-label') !== al) j.setAttribute('aria-label', al);
+}
+function afterChatRender(){
+  const b = $('#msgs'), i = $('#msgIn'); if (!b) return;
+  const ns = $('#newsep');
+  if (ns) b.scrollTop = Math.max(0, ns.offsetTop - b.offsetTop - 40); else b.scrollTop = b.scrollHeight;
+  if (i && S.drafts[S.channel]) { i.value = S.drafts[S.channel]; growBox(i); }
+  paintJump();
+}
+document.addEventListener('scroll', e => { if (e.target.id === 'msgs') paintJump(); }, true);
+new MutationObserver(() => paintJump()).observe(document.getElementById('main'), { childList: true, subtree: true });
+function jumpToMsg(id){ const el = document.querySelector(`#msgs [data-mid="${CSS.escape(String(id))}"]`); if (!el) return toast('That message is no longer here.'); el.scrollIntoView({ block: 'center', behavior: 'smooth' }); el.classList.remove('flash'); void el.offsetWidth; el.classList.add('flash'); }
+function toggleRx(id, e){ const m = S.msgs.find(x => String(x.id) === String(id)); if (!m) return; m.rx = m.rx || {}; const l = m.rx[e] = m.rx[e] || []; const k = l.indexOf(S.user); if (k >= 0) l.splice(k, 1); else l.push(S.user); S.rxFor = null; refreshMsgs(true); }
+document.addEventListener('click', e => {
+  const el = e.target.closest('[data-act]'); if (!el) { if (S.rxFor) { S.rxFor = null; refreshMsgs(true); } return; }
+  const a = el.dataset.act, id = el.dataset.id;
+  if (a === 'jump') { const b = $('#msgs'); b.scrollTo({ top: b.scrollHeight, behavior: 'smooth' }); }
+  else if (a === 'jumpmsg') jumpToMsg(id);
+  else if (a === 'reply') { S.replyTo = id; const c = document.querySelector('.compose'); const old = $('#replybar'); if (old) old.remove(); c.insertAdjacentHTML('afterbegin', replyBar()); $('#msgIn').focus(); }
+  else if (a === 'noreply') { S.replyTo = null; const r = $('#replybar'); if (r) r.remove(); }
+  else if (a === 'rxopen') { S.rxFor = S.rxFor === id ? null : id; refreshMsgs(true); }
+  else if (a === 'rx') toggleRx(id, el.dataset.e);
+  else if (a === 'copymsg') { const m = S.msgs.find(x => String(x.id) === String(id)); if (m && navigator.clipboard) navigator.clipboard.writeText(m.x).then(() => toast('Copied.'), () => toast('Could not copy.')); }
+  else if (a === 'search') openPal();
+  else if (a === 'palgo') palGo(+el.dataset.i);
+});
+
+// Quick search (Ctrl+K / ⌘K): pages, channels, tasks, people, documents and messages in one box.
+S.pal = { q: '', sel: 0, items: [] };
+document.body.insertAdjacentHTML('beforeend', '<div id="pal" hidden data-act="palclose"><div class="palbox" role="dialog" aria-label="Quick search"><input id="palIn" placeholder="Search pages, tasks, people, docs and messages…" autocomplete="off"><div class="palres" id="palRes"></div><div class="palfoot"><span><kbd>↑</kbd> <kbd>↓</kbd> to move</span><span><kbd>Enter</kbd> to open</span><span><kbd>Esc</kbd> to close</span></div></div></div>');
+function palItems(q){
+  q = q.trim().toLowerCase(); const hit = s => !q || String(s).toLowerCase().includes(q), out = [];
+  NAV.filter(([id]) => navOk([id])).forEach(([id, n]) => hit(n) && out.push({ g: 'Pages', ic: '→', t: n, go: () => { S.view = id; S.open = null; render(); } }));
+  visChannels().forEach(([id, n]) => hit(n) && out.push({ g: 'Chat channels', ic: '#', t: n, sub: unreadIn(id) ? unreadIn(id) + ' unread' : '', go: () => { S.view = 'chat'; S.channel = id; S.open = null; render(); } }));
+  if (q) {
+    S.tasks.filter(t => hit(t.title)).slice(0, 6).forEach(t => out.push({ g: 'Tasks', ic: '☐', t: t.title, sub: P(t.who).name + ' · ' + t.status, go: () => { S.view = 'tasks'; render(); S.open = t.id; renderDrawer(); } }));
+    people.filter(p => p.on && hit(p.name)).slice(0, 5).forEach(p => out.push({ g: 'People', ic: '👤', t: p.name, sub: (isOnline(p.id) ? 'Online · ' : '') + (p.role || ''), go: () => { S.open = 'people'; renderDrawer(); } }));
+    (S.docs || []).filter(d => hit(d.name) || hit(d.desc || '')).slice(0, 5).forEach(d => out.push({ g: 'Documents', ic: '📄', t: d.name, sub: d.desc || '', go: () => { S.docSel = d.id; S.docProj = d.project; S.docQ = ''; S.view = 'docs'; S.open = null; render(); } }));
+    const vis = new Set(visChannels().map(c => c[0]));
+    S.msgs.filter(m => vis.has(m.ch) && hit(m.x)).slice(-8).reverse().forEach(m => out.push({ g: 'Messages', ic: '💬', t: clip(m.x.replace(/\s+/g, ' '), 70), sub: P(m.who).name + ' in #' + chanName(m.ch), go: () => { S.view = 'chat'; S.channel = m.ch; S.open = null; render(); setTimeout(() => jumpToMsg(m.id), 50); } }));
+  }
+  return out;
+}
+function paintPal(){
+  const items = S.pal.items = palItems(S.pal.q), r = $('#palRes'); let g = '';
+  r.innerHTML = items.map((it, i) => (it.g !== g ? `<div class="grp">${esc(g = it.g)}</div>` : '') + `<button data-act="palgo" data-i="${i}" class="${i === S.pal.sel ? 'sel' : ''}"><span style="width:18px;text-align:center">${it.ic}</span><span>${esc(it.t)}</span>${it.sub ? `<span class="sub">${esc(it.sub)}</span>` : ''}</button>`).join('') || '<p class="muted" style="padding:14px">Nothing matches. Try another word.</p>';
+  const s = r.querySelector('.sel'); if (s) s.scrollIntoView({ block: 'nearest' });
+}
+function openPal(){ S.pal.q = ''; S.pal.sel = 0; const p = $('#pal'); p.hidden = false; const i = $('#palIn'); i.value = ''; paintPal(); i.focus(); }
+function closePal(){ $('#pal').hidden = true; }
+function palGo(i){ const it = S.pal.items[i]; closePal(); if (it) it.go(); }
+document.addEventListener('click', e => { if (e.target.id === 'pal') closePal(); });
+document.addEventListener('keydown', e => {
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); $('#pal').hidden ? openPal() : closePal(); return; }
+  if (e.target.id === 'palIn') {
+    const n = S.pal.items.length;
+    if (e.key === 'Escape') { e.preventDefault(); closePal(); }
+    else if (e.key === 'ArrowDown' && n) { e.preventDefault(); S.pal.sel = (S.pal.sel + 1) % n; paintPal(); }
+    else if (e.key === 'ArrowUp' && n) { e.preventDefault(); S.pal.sel = (S.pal.sel + n - 1) % n; paintPal(); }
+    else if (e.key === 'Enter') { e.preventDefault(); palGo(S.pal.sel); }
+  }
+  if (e.key === 'Escape' && S.replyTo && e.target.id === 'msgIn') { S.replyTo = null; const r = $('#replybar'); if (r) r.remove(); }
+});
 setInterval(paintPresence, 30000);
 setInterval(()=>{ document.querySelectorAll('[data-start]').forEach(el=>{ el.textContent=clock(Date.now()-(+el.dataset.start)); }); },1000);
 if(!LIVE) render();   // LIVE: team/backend.js signs the person in, loads their data, then renders

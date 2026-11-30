@@ -334,6 +334,7 @@
     if (r.error) { i.value = x; return toast(say(r.error)); }
     if (mentions.length) toast('Sent. ' + mentions.map(id => P(id).name).join(', ') + (mentions.length === 1 ? ' was' : ' were') + ' notified.');
     try { await loadAll(); } catch (_) { return; }
+    delete S.drafts[S.channel]; S.newFrom[S.channel] = 0;
     const b = $('#msgs'); if (b) { b.innerHTML = msgList(); b.scrollTop = b.scrollHeight; }
   };
 
