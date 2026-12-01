@@ -427,6 +427,10 @@ kbd{font:10.5px var(--mono);border:1px solid var(--line);border-bottom-width:2px
 .palres button.sel{background:rgba(200,230,0,.22)}
 .palres .sub{margin-left:auto;font-size:11.5px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:45%}
 .palfoot{border-top:1px solid var(--line);padding:7px 12px;font-size:11px;color:var(--muted);display:flex;gap:14px}
+.autolog{display:flex;gap:12px;align-items:flex-start;cursor:pointer;margin-bottom:16px;padding:14px 16px}
+.autolog input{width:18px;height:18px;margin-top:2px;accent-color:var(--forest-mid);flex:none}
+.autolog b{display:block;margin-bottom:2px}
+.autolog .muted{font-size:12.5px;line-height:1.5}
 </style>
 </head>
 <body>
@@ -1163,7 +1167,8 @@ views.log = () => {
   const d=draft(), ex=myLog(d.employee.date), names=activeMembers().map(m=>m.name);
   return `<p class="lead">Fill this in at the end of your day. It feeds the founder dashboard: tasks, blockers, wins and what you need. Takes under five minutes.</p>
   <datalist id="blockers">${[...names,'Viraj (Founder)','Client','External Vendor','Legal / Compliance'].map(n=>`<option value="${esc(n)}"></option>`).join('')}</datalist>
-  ${ex?`<div class="health Green" style="font-weight:600">Your log for ${esc(d.employee.date)} is saved. Edit and submit again to replace it.</div>`:''}
+  ${ex?`<div class="health Green" style="font-weight:600">${ex.autoSubmitted?'Submitted automatically at 6:30 PM from your timer.':'Your log for '+esc(d.employee.date)+' is saved.'} Edit and submit again to replace it.</div>`:''}
+  <label class="autolog card"><input type="checkbox" id="autoLogBox" ${autoOn(S.user)?'checked':''}><span><b>Close my day automatically at 6:30 PM</b><span class="muted">At 6:30 PM (India time) any timer still running stops, and if you have not submitted today's log, it is filled from your timer and submitted for you. Your tasks are not marked done. You can still edit the log afterwards.</span></span></label>
   <div class="stack">
   <div class="card"><h2>Employee details</h2><div class="fgrid fg4" style="margin:0">
     <div><label>Name</label><input type="text" value="${esc(P(S.user).name)}" disabled aria-label="Name"></div>
@@ -2273,7 +2278,7 @@ document.addEventListener('change', e=>{
   }
 });
 document.addEventListener('input', e=>{
-  if(e.target.id==='msgIn'){ growBox(e.target); renderMbox(); S.drafts[S.channel]=e.target.value; paintJump(); }
+  if(e.target.id==='msgIn'){ growBox(e.target); renderMbox(); S.chatDrafts[S.channel]=e.target.value; paintJump(); }
   if(e.target.id==='palIn'){ S.pal.q=e.target.value; S.pal.sel=0; paintPal(); }
   if(e.target.id==='docQ'){ S.docQ=e.target.value; const m=$('#docmain'); if(m){ m.innerHTML=docMain(); loadDocBody(); } }
   const f=e.target.dataset&&e.target.dataset.f; if(f) setPath(draft(),f,e.target.type==='checkbox'?e.target.checked:e.target.value);
@@ -2313,7 +2318,7 @@ function sendMsg(){
   if(x.length>MAX_MSG) return toast('That message is too long: '+x.length+' characters. The limit is '+MAX_MSG+'. Split it, or upload it to Docs.');
   i.style.height='';
   const mentions=mentionsIn(x), m={id:'m'+(++S.seq),ch:S.channel,who:S.user,t:tm(Date.now()),at:Date.now(),x,mentions,reply:S.replyTo||null};
-  S.replyTo=null; delete S.drafts[S.channel]; S.newFrom[S.channel]=0; const rb=$('#replybar'); if(rb) rb.remove();
+  S.replyTo=null; delete S.chatDrafts[S.channel]; S.newFrom[S.channel]=0; const rb=$('#replybar'); if(rb) rb.remove();
   S.msgs.push(m); i.value=''; S.mentionPick.clear(); const mb=$('#mbox'); if(mb) mb.innerHTML=''; S.mbox=null;
   mentions.filter(id=>channelMembers(S.channel).some(p=>p.id===id)).forEach(id=>S.notifs.unshift({id:'n'+(++S.seq),user:id,actor:S.user,channel:S.channel,msg:m.id,excerpt:x.slice(0,160),when:tm(Date.now()),read:false}));
   if(mentions.length) toast('Sent. '+mentions.map(id=>P(id).name).join(', ')+(mentions.length===1?' was':' were')+' notified.');
@@ -2324,7 +2329,7 @@ function sendMsg(){
 // Reply and reactions need two small database additions; until then they run in the demo only.
 const FEAT = { reply: !LIVE, react: !LIVE };
 const RX = ['👍','❤️','😂','🎉','🙏','✅'];
-S.newFrom = {}; S.newFor = null; S.drafts = {}; S.replyTo = null; S.rxFor = null; S.seenTo = {};
+S.newFrom = {}; S.newFor = null; S.chatDrafts = {}; S.replyTo = null; S.rxFor = null; S.seenTo = {};
 const rxPicker = key => `<span class="rxpick" role="menu">${RX.map(e => `<button data-act="rx" data-id="${esc(key)}" data-e="${e}" aria-label="React ${e}">${e}</button>`).join('')}</span>`;
 function replyBar(){ const m = S.replyTo && S.msgs.find(x => String(x.id) === String(S.replyTo)); if (!m) return '';
   return `<div class="replybar" id="replybar"><b>↩ ${esc(P(m.who).name)}</b><span class="grow">${esc(clip(m.x.replace(/\s+/g,' '), 120))}</span><button data-act="noreply" aria-label="Cancel reply">✕</button></div>`; }
@@ -2344,7 +2349,7 @@ function afterChatRender(){
   const b = $('#msgs'), i = $('#msgIn'); if (!b) return;
   const ns = $('#newsep');
   if (ns) b.scrollTop = Math.max(0, ns.offsetTop - b.offsetTop - 40); else b.scrollTop = b.scrollHeight;
-  if (i && S.drafts[S.channel]) { i.value = S.drafts[S.channel]; growBox(i); }
+  if (i && S.chatDrafts[S.channel]) { i.value = S.chatDrafts[S.channel]; growBox(i); }
   paintJump();
 }
 document.addEventListener('scroll', e => { if (e.target.id === 'msgs') paintJump(); }, true);
@@ -2401,6 +2406,28 @@ document.addEventListener('keydown', e => {
   }
   if (e.key === 'Escape' && S.replyTo && e.target.id === 'msgIn') { S.replyTo = null; const r = $('#replybar'); if (r) r.remove(); }
 });
+
+/* ---------- Close my day automatically at 6:30 PM ---------- */
+// The database does this at 18:30 India time for everyone who switched it on. The page does the same
+// when it is open at that time (or opened later that evening), so it works even without the schedule.
+S.autoLog = {}; S.autoTried = '';
+const autoOn = id => LIVE ? !!P(id).autoLog : !!S.autoLog[id];
+const istNow = () => { const f = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(new Date()), g = t => (f.find(x => x.type === t) || {}).value;
+  return { day: `${g('year')}-${g('month')}-${g('day')}`, mins: (+g('hour')) * 60 + (+g('minute')) }; };
+let setAutoLog = on => { S.autoLog[S.user] = on; toast(on ? 'On. Your day closes by itself at 6:30 PM.' : 'Off. Your day will not close by itself.'); };
+let autoCloseMyDay = () => {   // demo: the same steps the database runs
+  const had = runs(S.user).length; if (had) stopTimer(S.user);
+  if (myLog(today())) { if (had) toast('6:30 PM: your timers were stopped.'); render(); return; }
+  const d = draft(); fillFromTimer(); if (!d.tasks.some(t => t.taskName.trim())) { render(); return; }
+  d.autoSubmitted = true; submitLog(); toast('6:30 PM: timers stopped and your daily log was submitted.');
+};
+function autoTick(){
+  if (!S.user || !autoOn(S.user)) return; const n = istNow();
+  if (n.mins < 18 * 60 + 30 || S.autoTried === n.day) return;
+  S.autoTried = n.day; autoCloseMyDay();
+}
+document.addEventListener('change', e => { if (e.target.id === 'autoLogBox') setAutoLog(e.target.checked); });
+setInterval(autoTick, 30000);
 setInterval(paintPresence, 30000);
 document.addEventListener('input', e=>{
   if(e.target.id!=='aiIn') return;
