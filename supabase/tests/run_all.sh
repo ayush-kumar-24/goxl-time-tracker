@@ -89,6 +89,7 @@ dropdb --if-exists goxl_test_chatedit
 echo; echo "== Assistant: conversation history trimming and streamed replies =="
 if command -v node >/dev/null; then node functions/assistant/history.test.mjs || rc=1
   node functions/assistant/stream.test.mjs || rc=1
+  node ../tests/backend_globals.cjs || rc=1
 else echo "SKIP node not installed"; fi
 
 echo; echo "== Migrations can be applied twice without error =="
