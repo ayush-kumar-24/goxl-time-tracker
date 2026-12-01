@@ -34,7 +34,7 @@ const ok = (n, c, d) => { if (c) { passes++; console.log('PASS ' + n); } else { 
     ok('my own message offers Edit and Delete', await last(d).locator('[data-act="msgedit"]').count() === 1 && await last(d).locator('[data-act="msgdel"]').count() === 1);
     ok("on other people's messages a Super Admin gets Delete but not Edit", await d.locator('#msgs .msg').first().locator('[data-act="msgedit"]').count() === 0 && await d.locator('#msgs .msg').first().locator('[data-act="msgdel"]').count() === 1);
     await d.selectOption('#who', 'sumit'); await d.click('#side .nav[data-id="chat"]');
-    ok("a regular member gets neither on someone else's message", await d.locator('#msgs .msg[data-mid="m1"] .mact button').count() === 0);
+    ok("a regular member gets neither on someone else's message", await d.locator('#msgs .msg[data-mid="m1"] .mact [data-act="msgedit"], #msgs .msg[data-mid="m1"] .mact [data-act="msgdel"]').count() === 0);
     await d.selectOption('#who', 'viraj'); await d.click('#side .nav[data-id="chat"]');
     await last(d).locator('[data-act="msgedit"]').click();
     await d.fill('#msgEdit', 'Final message\n- with a list'); await clearToast(d); await d.keyboard.press('Enter');
