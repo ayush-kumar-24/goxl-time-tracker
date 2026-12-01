@@ -64,5 +64,23 @@ if (chained.length) {
   console.log('PASS no Supabase builder is given a .catch in the ' + tsFiles.length + ' Edge Function files');
 }
 
+// --- 3. nothing in the Edge Function that a model may refuse ---
+// claude-sonnet-5-5 rejects tool_choice of type "tool" or "any": every briefing and
+// every set of suggestions failed on it. Asking for the tool in the prompt works on
+// every model, so the parameter is not used at all.
+const forced = [];
+for (const file of tsFiles) {
+  fs.readFileSync(file, 'utf8').split('\n').forEach((line, i) => {
+    if (/tool_choice\s*:/.test(line)) forced.push(path.relative(root, file) + ':' + (i + 1));
+  });
+}
+if (forced.length) {
+  fails++;
+  console.log('FAIL tool_choice used at ' + forced.join(', '));
+  console.log('     Not every model accepts type "tool" or "any". Ask for the tool in the prompt.');
+} else {
+  console.log('PASS no model call forces a tool choice');
+}
+
 console.log('\nFAILED: ' + fails);
 process.exit(fails ? 1 : 0);

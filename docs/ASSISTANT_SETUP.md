@@ -29,6 +29,11 @@ function reads it from the environment only.
 
 Optional: `ASSISTANT_MODEL` (default `claude-sonnet-5-5`).
 
+The function never forces a tool choice: `claude-sonnet-5-5` refuses `tool_choice` of
+type `tool` or `any`, which broke every briefing until it was taken out. The briefing
+and the suggestions ask for their tool in the prompt instead, which works on any model,
+and say so plainly if the model answers in words regardless.
+
 ## 3. Deploy the function
 
 ```
