@@ -734,6 +734,9 @@ function askAI(text){
   }, 900);
 }
 
+// Demo mode keeps no conversation, so there is nothing to bring back. Declared here
+// all the same: team/backend.js runs in strict mode and replaces this by name.
+function loadChat(){}
 function refreshInsights(){
   S.sugBusy=true; render();
   setTimeout(()=>{
@@ -2138,7 +2141,7 @@ function render(){ if(!navOk([S.view])) S.view='dashboard'; if(!visChannels().so
     if(i){ i.style.height='auto'; i.style.height=Math.min(i.scrollHeight,150)+'px';
            if(!S.ai.busy && !S.voice.listening){ i.focus(); i.setSelectionRange(i.value.length, i.value.length); } }
     voiceOnRender();
-    if (typeof loadChat === 'function') loadChat();
+    loadChat();
   } }
 
 /* ---------- Sign-in (session is remembered when storage is available) ---------- */
