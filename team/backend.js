@@ -78,6 +78,7 @@
       rk: p.role, on: p.status === 'active', status: p.status,
       par: Number(p.max_parallel_timers) || 1,   // timers this person may run at once (set in the SQL editor)
       seen: p.last_seen_at ? Date.parse(p.last_seen_at) : 0,   // for the online dot
+      autoLog: !!p.auto_daily_log,   // close my day at 6:30 PM
       acc: acc.filter(a => a.user_id === p.id).map(a => a.project_id)
     }));
     projects.length = 0;
@@ -534,7 +535,7 @@
     if (r.error) { i.value = x; return toast(say(r.error)); }
     if (mentions.length) toast('Sent. ' + mentions.map(id => P(id).name).join(', ') + (mentions.length === 1 ? ' was' : ' were') + ' notified.');
     try { await loadAll(); } catch (_) { return; }
-    delete S.drafts[S.channel]; S.newFrom[S.channel] = 0;
+    delete S.chatDrafts[S.channel]; S.newFrom[S.channel] = 0;
     const b = $('#msgs'); if (b) { b.innerHTML = msgList(); b.scrollTop = b.scrollHeight; }
   };
 
@@ -559,6 +560,19 @@
   markNotifRead = id => { const n = S.notifs.find(x => x.id === id); if (n) n.read = true; sb.from('notifications').update({ read_at: new Date().toISOString() }).eq('id', id).then(() => {}); };
   markAllNotifsRead = () => { S.notifs.forEach(n => { n.read = true; }); sb.from('notifications').update({ read_at: new Date().toISOString() }).is('read_at', null).then(() => {}); };
 
+  setAutoLog = on => run(async () => {
+    must(await sb.rpc('set_auto_daily_log', { p_on: on }));
+    P(S.user).autoLog = on;
+  }, on ? 'On. Your day closes by itself at 6:30 PM.' : 'Off. Your day will not close by itself.');
+  autoCloseMyDay = async () => {
+    const r = await sb.rpc('auto_close_my_day');
+    if (r.error) return;   // before the migration, or offline: the schedule still runs on the server
+    if (r.data === 'skipped') return;
+    try { await loadAll(); } catch (_) { /* show what we have */ }
+    delete S.drafts[S.user];
+    toast(r.data === 'submitted' ? '6:30 PM: timers stopped and your daily log was submitted.' : '6:30 PM: your timers were stopped.');
+    render();
+  };
   saveLog = async function (log) {
     const existed = !!myLog(log.employee.date);
     const payload = JSON.parse(JSON.stringify(log)); delete payload.id;

@@ -92,6 +92,11 @@ if command -v node >/dev/null; then node functions/assistant/history.test.mjs ||
   node ../tests/static_checks.cjs || rc=1
 else echo "SKIP node not installed"; fi
 
+echo; echo "== Auto daily log at 6:30 PM =="
+fresh goxl_test_autolog; migrate goxl_test_autolog
+python3 tests/run_autolog_tests.py "$(dsn goxl_test_autolog)" || rc=1
+dropdb --if-exists goxl_test_autolog
+
 echo; echo "== Migrations can be applied twice without error =="
 migrate goxl_test_fixed && echo "PASS migration is re-runnable" || { echo "FAIL migration is not re-runnable"; rc=1; }
 
