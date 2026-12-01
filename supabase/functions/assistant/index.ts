@@ -397,6 +397,12 @@ Kinds:
 Only use project ids and task ids that appear in the evidence.`;
 
 /* ------------------------------------------------------------------ API */
+// supabase-js query builders are thenables, not Promises: they have .then but no
+// .catch, so anything optional has to be wrapped rather than chained.
+async function recordUsage(ctx: Ctx, input: number, output: number) {
+  try { await ctx.sb.rpc('ai_record_usage', { p_input: input, p_output: output }); }
+  catch { /* the reply matters more than the tally */ }
+}
 async function callClaude(body: Record<string, unknown>, ctx: Ctx) {
   const r = await fetch('https://api.anthropic.com/v1/messages', {
     method: 'POST',
@@ -406,8 +412,9 @@ async function callClaude(body: Record<string, unknown>, ctx: Ctx) {
   const data = await r.json();
   if (!r.ok) throw new Error(data?.error?.message || `The model service returned ${r.status}.`);
   const u = data.usage || {};
-  // Usage is recorded as the person, so their daily cap is their own.
-  await ctx.sb.rpc('ai_record_usage', { p_input: (u.input_tokens || 0) + (u.cache_read_input_tokens || 0), p_output: u.output_tokens || 0 }).catch(() => {});
+  // Usage is recorded as the person, so their daily cap is their own. Never worth
+  // failing the reply over, so it is tried and let go.
+  await recordUsage(ctx, (u.input_tokens || 0) + (u.cache_read_input_tokens || 0), u.output_tokens || 0);
   return data;
 }
 
@@ -436,10 +443,7 @@ async function streamClaude(body: Record<string, unknown>, ctx: Ctx,
       if (got.tool) onTool(got.tool);
     }
   }
-  await ctx.sb.rpc('ai_record_usage', {
-    p_input: state.usage.input_tokens + state.usage.cache_read_input_tokens,
-    p_output: state.usage.output_tokens
-  }).catch(() => {});
+  await recordUsage(ctx, state.usage.input_tokens + state.usage.cache_read_input_tokens, state.usage.output_tokens);
   return { content: finish(state), stop_reason: state.stop_reason };
 }
 
