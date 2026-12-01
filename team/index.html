@@ -100,6 +100,26 @@ input[type=checkbox]{width:16px;height:16px;accent-color:var(--forest)}
 .tcard{background:var(--panel);border:1px solid var(--line);border-radius:var(--r);padding:10px 12px;cursor:pointer;display:flex;flex-direction:column;gap:8px;text-align:left;width:100%}
 .tcard:hover{border-color:var(--forest-mid)}
 .tcard.blocked{border-left:3px solid var(--bad)}
+/* When is it due: a word, not a date to decode */
+.due{display:inline-flex;align-items:center;gap:5px;border-radius:99px;padding:2px 9px;font-size:11.5px;font-weight:600;white-space:nowrap}
+.due small{font-weight:500;opacity:.8;font-size:11px}
+.due.late{background:var(--bad-soft);color:var(--bad)}
+.due.today{background:var(--lime);color:var(--forest-deep)}
+.due.tmrw{background:#E2ECF5;color:var(--c4)}
+.due.soon{background:var(--soft);color:var(--ink);border:1px solid var(--line)}
+.due.later,.due.none{background:transparent;color:var(--muted);border:1px dashed var(--line);font-weight:500}
+.due.was{background:transparent;color:var(--muted);font-weight:500;padding-left:0}
+.tcard.late{border-left:3px solid var(--bad)} .tcard.today{border-left:3px solid var(--lime-dim)}
+.dayhead{display:flex;justify-content:space-between;align-items:center;font-size:10.5px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);padding:6px 4px 0;border-top:1px solid var(--line)}
+.dayhead:first-of-type{border-top:0;padding-top:0}
+.dayhead.late{color:var(--bad)} .dayhead.today{color:var(--forest)}
+.whenbar{display:flex;gap:6px;flex-wrap:wrap;margin:-4px 0 14px}
+.whenbar button{border:1px solid var(--line);background:var(--panel);border-radius:99px;padding:5px 12px;font-size:12px;cursor:pointer;display:inline-flex;gap:6px;align-items:center}
+.whenbar button b{font:600 11px/1 var(--mono);background:var(--soft);border-radius:99px;padding:3px 6px}
+.whenbar button[aria-pressed="true"]{background:var(--forest);color:var(--accent-ink);border-color:var(--forest)}
+.whenbar button[aria-pressed="true"] b{background:rgba(255,255,255,.18);color:inherit}
+.whenbar button.late:not([aria-pressed="true"]) b{background:var(--bad-soft);color:var(--bad)}
+.whenbar .today-lbl{margin-left:auto;font-size:12px;color:var(--muted);align-self:center}
 .tcard.doing{border-left:3px solid var(--forest)}
 .tcard b{font-weight:600;line-height:1.35}
 .meta{display:flex;gap:8px;align-items:center;flex-wrap:wrap;font-size:12px;color:var(--muted)}
@@ -521,7 +541,7 @@ function PR_(id){ return projects.find(p=>p.id===id); }
 const mkPerm = (...ks) => Object.fromEntries(PERMS.map(([k]) => [k, ks.includes(k)]));
 const MGR = ['addProject','addTask','uploadSheet','setPriority','reassign','uploadDoc','viewReports'];
 Object.assign(S, {
-  fPrio:'all', sheetText:'', sheetRows:null, audit:[],
+  fPrio:'all', fWhen:'all', sheetText:'', sheetRows:null, audit:[],
   perms:{super_admin:mkPerm(...PERMS.map(p=>p[0])), founder:mkPerm(...MGR,'founderDash','approveLead'), project_admin:mkPerm(...MGR,'suggestLead'), project_lead:mkPerm(...MGR), pm:mkPerm(...MGR,'suggestLead'), member:mkPerm('uploadDoc','viewReports'), advisor:mkPerm('uploadDoc')},
   channels:[['general','general',null],['clarityos','ClarityOS','clarityos'],['ally','GoXL Ally','ally'],['wie','Work Intelligence Engine','wie'],['marketing','marketing','site']]
 });
@@ -1482,16 +1502,55 @@ function projectBars(){
   }).join('');
 }
 
+/* ---------- Due dates in words: Today, Tomorrow, 2 days late ----------
+   Dates are compared as local calendar days, so "today" is the viewer's today. */
+const dayN = iso => { const [y,m,d]=String(iso).split('-').map(Number); return Math.round(Date.UTC(y,m-1,d)/DAY); };
+const dueDays = t => t.due ? dayN(t.due)-dayN(today()) : null;   // 0 today, 1 tomorrow, -2 two days ago
+const dueName = iso => { const [y,m,d]=iso.split('-').map(Number), x=new Date(y,m-1,d); return DOW[x.getDay()].slice(0,3)+' '+d+' '+MON[m-1]; };
+// Which bucket a task sits in. Open work that is past due is "late", whatever day it was.
+function whenOf(t){
+  const n=dueDays(t); if(n===null) return 'none';
+  if(t.status==='done') return n===0?'today':n===-1?'yday':n<0?'past':n===1?'tmrw':n<=6?'week':'later';
+  return n<0?'late':n===0?'today':n===1?'tmrw':n<=6?'week':'later';
+}
+const WHEN = {late:['Overdue','late'], yday:['Yesterday',''], past:['Earlier',''], today:['Today','today'], tmrw:['Tomorrow',''], week:['This week',''], later:['Later',''], none:['No due date','']};
+const WHEN_ORDER = ['late','today','tmrw','week','later','yday','past','none'];
+const DONE_ORDER = ['today','yday','past','tmrw','week','later','none'];
+function dueChip(t){
+  const n=dueDays(t); if(n===null) return t.status==='done'?'':'<span class="due none">No due date</span>';
+  const d=esc(dueName(t.due));
+  if(t.status==='done') return `<span class="due was" title="Was due ${d}">Was due ${n===0?'today':n===-1?'yesterday':n===1?'tomorrow':d}</span>`;
+  if(n<0) return `<span class="due late" title="Was due ${d}">${n===-1?'Due yesterday':-n+' days late'} <small>${d}</small></span>`;
+  if(n===0) return `<span class="due today" title="${d}">Due today</span>`;
+  if(n===1) return `<span class="due tmrw" title="${d}">Due tomorrow</span>`;
+  if(n<=6) return `<span class="due soon">${d}</span>`;
+  return `<span class="due later">${d}</span>`;
+}
+const byDue = (a,b) => (a.due||'9999')<(b.due||'9999')?-1:(a.due||'9999')>(b.due||'9999')?1:PRIO[a.priority].o-PRIO[b.priority].o;
+const WHEN_FILTERS = [['all','All dates'],['late','Overdue'],['today','Today'],['tmrw','Tomorrow'],['week','Next 7 days'],['none','No date']];
+const whenOk = (t,f) => f==='all' || (f==='week' ? ['today','tmrw','week'].includes(whenOf(t)) : f==='late' ? whenOf(t)==='late' : whenOf(t)===f);
+// A column's cards under day headings, nearest first. Done work reads newest first.
+function colBody(items, done){
+  if(!items.length) return '<div class="muted" style="padding:6px 4px">No tasks</div>';
+  const order=done?DONE_ORDER:WHEN_ORDER, g={};
+  items.forEach(t=>{ (g[whenOf(t)]=g[whenOf(t)]||[]).push(t); });
+  return order.filter(k=>g[k]).map(k=>`<div class="dayhead ${WHEN[k][1]}"><span>${WHEN[k][0]}</span><span>${g[k].length}</span></div>`
+    + g[k].sort(done?(a,b)=>-byDue(a,b):byDue).map(card).join('')).join('');
+}
 views.tasks = () => {
-  const list = visTasks().filter(t => (S.fPerson==='all'||t.who===S.fPerson) && (S.fProject==='all'||t.project===S.fProject) && (S.fPrio==='all'||t.priority===S.fPrio)).sort((a,b)=>PRIO[a.priority].o-PRIO[b.priority].o);
+  const base = visTasks().filter(t => (S.fPerson==='all'||t.who===S.fPerson) && (S.fProject==='all'||t.project===S.fProject) && (S.fPrio==='all'||t.priority===S.fPrio));
+  const list = base.filter(t => whenOk(t,S.fWhen));
+  const cnt = f => base.filter(t => whenOk(t,f)).length;
   const cols = [['Blocked',t=>blocked(t)],['Ready',t=>t.status==='todo'&&!blocked(t)],['In progress',t=>t.status==='doing'],['Done',t=>t.status==='done']];
   return `<div class="toolbar">
     <label class="muted">Person <select id="fPerson"><option value="all">Everyone</option>${members().map(m=>`<option value="${m.id}" ${S.fPerson===m.id?'selected':''}>${esc(m.name)}</option>`).join('')}</select></label>
     <label class="muted">Project <select id="fProject"><option value="all">All projects</option>${visProjects().map(p=>`<option value="${p.id}" ${S.fProject===p.id?'selected':''}>${esc(p.name)}</option>`).join('')}</select></label>
     <label class="muted">Priority <select id="fPrio"><option value="all">All priorities</option>${Object.entries(PRIO).map(([k,v])=>`<option value="${k}" ${S.fPrio===k?'selected':''}>${v.n}</option>`).join('')}</select></label>
     <span class="sp" style="display:flex;gap:8px;align-items:center">${can('addTask')?'':'<span class="muted">Your role cannot add tasks.</span>'}${can('uploadSheet')?'<button class="btn" data-act="sheet">Upload task sheet</button>':''}${can('addTask')?'<button class="btn pri" data-act="newtask">New task</button>':''}</span></div>
+  <div class="whenbar" role="group" aria-label="Show tasks due">${WHEN_FILTERS.map(([k,l])=>`<button type="button" class="${k}" data-act="fwhen" data-id="${k}" aria-pressed="${S.fWhen===k}">${l}${k==='all'?'':`<b>${cnt(k)}</b>`}</button>`).join('')}
+    <span class="today-lbl">Today is <b>${esc(dueName(today()))}</b></span></div>
   ${repeatsCard()}
-  <div class="board">${cols.map(([name,f])=>{ const items=list.filter(f); return `<div class="col"><h3><span>${name}</span><span>${items.length}</span></h3>${items.map(card).join('') || '<div class="muted" style="padding:6px 4px">No tasks</div>'}</div>`; }).join('')}</div>`;
+  <div class="board">${cols.map(([name,f])=>{ const items=list.filter(f); return `<div class="col"><h3><span>${name}</span><span>${items.length}</span></h3>${colBody(items, name==='Done')}</div>`; }).join('')}</div>`;
 };
 // Repeating tasks the current filters would show. The task itself appears on the board on its day.
 function repeatsCard(){
@@ -1508,9 +1567,11 @@ function repeatsCard(){
 }
 function card(t){
   const od=openDeps(t), run=isRunning(t.id);
-  return `<button class="tcard ${blocked(t)?'blocked':''} ${t.status==='doing'?'doing':''}" data-act="open" data-id="${t.id}">
+  const w=t.status==='done'?'':whenOf(t);
+  return `<button class="tcard ${blocked(t)?'blocked':''} ${t.status==='doing'?'doing':''} ${w==='late'||w==='today'?w:''}" data-act="open" data-id="${t.id}">
     <b>${esc(t.title)}</b>
-    <div class="meta">${prioChip(t.priority)}${projChip(t.project)}${t.due?`<span>Due ${esc(t.due.slice(5))}</span>`:''}${run?'<span class="chip acc">Timer running</span>':isPaused(t.id)?'<span class="chip">Paused</span>':''}</div>
+    <div class="meta">${dueChip(t)}</div>
+    <div class="meta">${prioChip(t.priority)}${projChip(t.project)}${run?'<span class="chip acc">Timer running</span>':isPaused(t.id)?'<span class="chip">Paused</span>':''}</div>
     <div class="meta">${av(t.who)}<span>${esc(P(t.who).name.split(' ')[0])}</span><span class="mono">${h(taskMin(t.id))} / ${t.est}h</span>${t.deps.length?`<span title="Depends on ${t.deps.length}">⛓ ${t.deps.length}</span>`:''}</div>
     ${od.length?`<div class="meta" style="color:var(--bad)">Waiting on ${esc(od[0].title)}${od.length>1?' +'+(od.length-1):''}</div>`:''}
   </button>`;
@@ -1977,6 +2038,7 @@ document.addEventListener('click', e=>{
   else if(a==='aiproj'){ const pr=projects.find(x=>x.id===id); if(!pr) return; if(S.view!=='assistant') S.aiDock=true;
     if(S.ai.busy){ render(); return toast('The assistant is still answering. Ask again in a moment.'); }
     askAI('How is '+pr.name+' progressing? Give me the percent done, what is blocked or overdue, and the one thing I should push on.'); }
+  else if(a==='fwhen'){ S.fWhen=id; render(); }
   else if(a==='open'){ S.open=id; renderDrawer(); }
   else if(a==='newtask'){ if(!can('addTask')) return toast('Your role cannot add tasks.'); S.open='new'; renderDrawer(); }
   else if(a==='newproject'){ if(!can('addProject')) return toast('Your role cannot create projects.'); S.open='newproject'; S.npFiles=[]; renderDrawer(); }
