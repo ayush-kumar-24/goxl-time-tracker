@@ -61,12 +61,13 @@
     // Notifications, read markers and repeating tasks: loaded softly, so the page still works
     // before their migrations run.
     const soft = async q => { try { const r = await q; return r.error ? [] : (r.data || []); } catch (_) { return []; } };
-    const [nts, rds, recs, sugs] = await Promise.all([
-      soft(sb.from('notifications').select('id,actor_id,channel,message_id,excerpt,created_at,read_at').order('id', { ascending: false }).limit(100)),
+    const [nts, rds, recs, sugs, briefs] = await Promise.all([
+      soft(sb.from('notifications').select('*').order('id', { ascending: false }).limit(100)),
       soft(sb.from('chat_reads').select('channel,last_read_at')),
       soft(sb.from('task_recurrences').select('*').order('created_at')),
-      soft(sb.from('ai_suggestions').select('*').gte('for_day', ago(7)).order('created_at', { ascending: false }))]);
-    rs.push(nts, rds, recs, sugs);
+      soft(sb.from('ai_suggestions').select('*').gte('for_day', ago(7)).order('created_at', { ascending: false })),
+      soft(sb.from('ai_briefings').select('*').order('created_at', { ascending: false }).limit(1))]);
+    rs.push(nts, rds, recs, sugs, briefs);
     const sig = JSON.stringify(rs, (k, v) => k === 'last_seen_at' ? undefined : v);   // presence alone does not redraw the page
     const changed = sig !== lastSig; lastSig = sig;
 
@@ -100,8 +101,11 @@
       else (S.active[e.user_id] = S.active[e.user_id] || []).push({ id: e.id, task: e.task_id || '', note: e.note || '', start, hidden: !!e.hidden });   // newest first
     });
     S.suggestions = sugs.map(x => ({
-      id: x.id, kind: x.kind, title: x.title, body: x.body || '', payload: x.payload || {}, status: x.status, day: x.for_day
+      id: x.id, kind: x.kind, title: x.title, body: x.body || '', payload: x.payload || {}, status: x.status,
+      day: x.for_day, forUser: x.for_user || '', batch: x.batch || ''
     }));
+    const b = briefs[0];
+    S.briefing = b ? { day: b.for_day, summary: b.summary || '', people: b.people || [], batch: b.batch || '' } : null;
     S.recurrences = recs.map(r => ({
       id: r.id, title: r.title, project: r.project_id, who: r.assignee_id || '', est: Number(r.est_hours), priority: r.priority,
       pattern: r.pattern, days: r.days_of_week || [], from: r.starts_on || '', until: r.ends_on || '', active: !!r.active, last: r.last_run_on || ''
@@ -114,7 +118,8 @@
     const seenNotif = S.notifs && S.notifs._live ? new Set(S.notifs.map(n => n.id)) : null;
     S.msgs = msgs.slice().reverse().map(m => ({ id: m.id, ch: m.channel, who: m.user_id, t: stamp(m.created_at), at: Date.parse(m.created_at), atIso: m.created_at, x: m.body, mentions: m.mentions || [], edited: !!m.edited_at }));
     S.msgs._live = true;
-    S.notifs = nts.map(n => ({ id: n.id, actor: n.actor_id || '', channel: n.channel, msg: n.message_id, excerpt: n.excerpt || '', when: stamp(n.created_at), read: !!n.read_at }));
+    S.notifs = nts.map(n => ({ id: n.id, kind: n.kind || 'mention', actor: n.actor_id || '', channel: n.channel,
+      msg: n.message_id, task: n.task_id || '', excerpt: n.excerpt || '', when: stamp(n.created_at), read: !!n.read_at }));
     S.notifs._live = true;
     S.reads = {}; rds.forEach(r => { S.reads[r.channel] = Date.parse(r.last_read_at); });
     // What arrived since the last check, for alerts. Nothing on the first load.
@@ -258,6 +263,39 @@
   // The step line under the dots while we wait. Nothing is polled; it is only there so a
   // ten-second wait does not look like a hung page.
   const AI_WAIT = ['Reading your work', 'Checking your tasks', 'Working it out', 'Almost there'];
+  // Reads the streamed reply and paints it as it arrives. Falls back to the plain
+  // JSON turn if this browser (or a proxy in front of it) cannot stream.
+  async function streamAssistant(payload, onEvent) {
+    const { data: { session } } = await sb.auth.getSession();
+    if (!session) throw new Error('Your session has expired. Sign in again.');
+    const r = await fetch(CFG.supabaseUrl.replace(/\/$/, '') + '/functions/v1/assistant', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', apikey: CFG.supabaseKey, Authorization: 'Bearer ' + session.access_token },
+      body: JSON.stringify(Object.assign({ stream: true }, payload))
+    });
+    if (!r.ok) {
+      let body = {}; try { body = await r.json(); } catch (_) { /* a gateway error with no body */ }
+      throw new Error(body.error || 'The assistant could not be reached (' + r.status + ').');
+    }
+    if (!r.body || !r.body.getReader) throw new Error('NO_STREAM');
+    const reader = r.body.getReader(), dec = new TextDecoder();
+    let buf = '';
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      buf += dec.decode(value, { stream: true });
+      let i;
+      while ((i = buf.indexOf('\n\n')) !== -1) {
+        const frame = buf.slice(0, i); buf = buf.slice(i + 2);
+        for (const line of frame.split('\n')) {
+          if (!line.startsWith('data:')) continue;
+          const body = line.slice(5).trim(); if (!body) continue;
+          try { onEvent(JSON.parse(body)); } catch (_) { /* half a frame is not ours to fix */ }
+        }
+      }
+    }
+  }
+
   askAI = async function (text) {
     text = String(text || '').trim(); if (!text) return;
     S.ai.msgs.push({ role: 'user', text, at: Date.now() });
@@ -267,14 +305,44 @@
       S.ai.step = AI_WAIT[Math.min(++i, AI_WAIT.length - 1)];
       const el = document.querySelector('#aifeed .aib .muted'); if (el) el.textContent = S.ai.step;
     }, 2500);
+    let reply = null;                       // the message being written, once words start
+    const paint = () => { const el = document.querySelector('#aifeed .aim:last-child .aib .streaming'); if (el) el.textContent = reply.text; };
     try {
-      const r = await callAssistant({ message: text, conversation_id: S.ai.conv });
-      S.ai.conv = r.conversation_id || S.ai.conv;
-      S.ai.msgs.push({ role: 'assistant', text: r.reply || 'Done.', at: Date.now(), tools: r.tools_used || [] });
-      S.ai.busy = false; S.ai.step = '';
+      let failed = null;
+      await streamAssistant({ message: text, conversation_id: S.ai.conv }, ev => {
+        if (ev.type === 'start') { S.ai.conv = ev.conversation_id || S.ai.conv; return; }
+        if (ev.type === 'tool') { S.ai.step = AI_DID[ev.name] || 'Working it out'; S.ai.toolsNow = (S.ai.toolsNow || []).concat(ev.name);
+          const el = document.querySelector('#aifeed .aib .muted'); if (el) el.textContent = S.ai.step; return; }
+        if (ev.type === 'step') { S.ai.step = ev.text; return; }
+        if (ev.type === 'delta') {
+          if (!reply) { reply = { role: 'assistant', text: '', at: Date.now(), tools: [], streaming: true };
+                        S.ai.msgs.push(reply); S.ai.busy = false; render(); }
+          reply.text += ev.text; paint(); return;
+        }
+        if (ev.type === 'error') { failed = ev.message; return; }
+        if (ev.type === 'done') {
+          S.ai.conv = ev.conversation_id || S.ai.conv;
+          if (!reply) { reply = { role: 'assistant', text: 'Done.', at: Date.now(), tools: [] }; S.ai.msgs.push(reply); }
+          reply.tools = ev.tools_used || S.ai.toolsNow || []; reply.streaming = false;
+          if (ev.cut) reply.text += '\n\nThat turned into more steps than I am allowed in one go. Ask me for the next part.';
+        }
+      });
+      if (failed) throw new Error(failed);
+      S.ai.busy = false; S.ai.step = ''; S.ai.toolsNow = [];
       await loadAll(); dirty = false;        // it may have changed tasks, timers or time
     } catch (e) {
-      S.ai.busy = false; S.ai.step = ''; S.ai.err = say(e);
+      if (String(e && e.message) === 'NO_STREAM') {                 // older browser: ask again, plainly
+        try {
+          const r = await callAssistant({ message: text, conversation_id: S.ai.conv });
+          S.ai.conv = r.conversation_id || S.ai.conv;
+          S.ai.msgs.push({ role: 'assistant', text: r.reply || 'Done.', at: Date.now(), tools: r.tools_used || [] });
+          await loadAll(); dirty = false;
+        } catch (e2) { S.ai.err = say(e2); }
+      } else {
+        if (reply && !reply.text) S.ai.msgs.pop();                  // nothing was written: leave no empty bubble
+        S.ai.err = say(e);
+      }
+      S.ai.busy = false; S.ai.step = ''; S.ai.toolsNow = [];
     }
     clearInterval(tick); render();
   };
@@ -288,6 +356,56 @@
       toast(open ? open + ' suggestion' + (open > 1 ? 's' : '') + ' from your week.' : 'Nothing worth flagging in your week.');
     } catch (e) { toast(say(e)); }
     S.sugBusy = false; render();
+  };
+
+  // The thread from last time. Stored messages are API content blocks, so the text
+  // blocks become the bubbles and the tool calls become the chips under them.
+  loadChat = async function () {
+    if (S.ai.loaded || S.ai.busy) return;
+    S.ai.loaded = true;
+    try {
+      const conv = (await sb.from('ai_conversations').select('id').order('updated_at', { ascending: false }).limit(1)).data;
+      if (!conv || !conv.length) return;
+      const rows = (await sb.from('ai_messages').select('role,content,created_at').eq('conversation_id', conv[0].id).order('id').limit(40)).data || [];
+      const msgs = [];
+      rows.forEach(m => {
+        const blocks = Array.isArray(m.content) ? m.content : [];
+        const text = blocks.filter(b => b.type === 'text').map(b => b.text).join('\n').trim();
+        const tools = blocks.filter(b => b.type === 'tool_use').map(b => b.name);
+        if (text) msgs.push({ role: m.role, text, at: Date.parse(m.created_at), tools: [] });
+        if (tools.length && msgs.length) msgs[msgs.length - 1].tools = tools;   // the call belongs to the message that made it
+      });
+      if (!msgs.length) return;
+      S.ai.conv = conv[0].id; S.ai.msgs = msgs; S.ai.msgs.forEach(m => { m.spoken = true; });   // not read aloud on arrival
+      render();
+    } catch (_) { /* an older database has no assistant tables */ }
+  };
+
+  // quiet = the morning's own run: no toast, and a failure says nothing. Pressing
+  // the button is loud, because then somebody is waiting for an answer.
+  refreshBriefing = async function (quiet) {
+    if (S.briefBusy) return;
+    S.briefBusy = true; render();
+    try {
+      await callAssistant({ mode: 'briefing' });
+      await loadAll(); dirty = false;
+      const n = S.suggestions.filter(x => x.status === 'open' && x.kind === 'task' && x.forUser).length;
+      if (!quiet) toast(n ? 'Your week, read. ' + n + ' task' + (n > 1 ? 's' : '') + ' proposed.' : 'Your week, read. Nothing worth adding today.');
+    } catch (e) { if (!quiet) toast(say(e)); }
+    S.briefBusy = false; render();
+  };
+  // One call adds every open card of this morning's batch. Anything the database
+  // refuses stays on the list with its reason, rather than stopping the rest.
+  acceptBatch = function () {
+    const batch = S.briefing && S.briefing.batch;
+    const open = S.suggestions.filter(x => x.status === 'open' && x.kind === 'task' && x.batch === batch);
+    if (!batch || !open.length) return toast('Nothing left to add.');
+    return run(() => rpc('ai_accept_batch', { p_batch: batch }), rows => {
+      const made = (rows || []).filter(r => r.task).length, failed = (rows || []).filter(r => r.error);
+      return failed.length
+        ? made + ' added. ' + failed.length + ' could not be: ' + failed[0].error
+        : made + ' task' + (made === 1 ? '' : 's') + ' added.';
+    });
   };
 
   acceptSuggestion = id => run(() => rpc('ai_accept_suggestion', { p_id: id }), 'Added.');
@@ -334,8 +452,9 @@
       if (!pid) throw new Error('Choose a project for this document first.');
       const safe = f.name.replace(/[^\w.\-]+/g, '_').slice(-120), path = pid + '/' + crypto.randomUUID() + '-' + safe;
       must(await sb.storage.from('project-docs').upload(path, f, { contentType: f.type || 'application/octet-stream' }));
+      // PDF, Word and PowerPoint are read here too, so a roadmap is searchable the moment it lands.
       let preview = '';
-      if (/\.(txt|md|csv)$/i.test(f.name)) { try { preview = (await f.text()).slice(0, 8000); } catch (_) { preview = ''; } }
+      try { preview = await extractDocText(f, f.name); } catch (_) { preview = ''; }
       const row = { project_id: pid, name: f.name, file_type: (extOf(f.name) || 'file').slice(0, 12), owner_id: S.user, storage_path: path, preview_text: preview };
       let r = await sb.from('docs').insert(Object.assign({ size_bytes: f.size, mime_type: f.type || '' }, row)).select('id').single();
       if (r.error && /size_bytes|mime_type/.test(r.error.message || '')) r = await sb.from('docs').insert(row).select('id').single();   // before the docs-details migration
@@ -344,6 +463,28 @@
     }, 'Uploaded ' + f.name + '. Add a short description so others know what it is.');
   };
   docUrl = async d => d.path ? must(await sb.storage.from('project-docs').createSignedUrl(d.path, 600)).signedUrl : null;
+
+  // Reads an already-uploaded document so the assistant can use it. The file is
+  // fetched with the person's own signed link and the text never leaves their browser
+  // except to this project's own row.
+  readDoc = async function (id) {
+    const d = S.docs.find(x => x.id === id); if (!d) return;
+    S.docReading = id; render();
+    try {
+      const url = await docUrl(d);
+      if (!url) throw new Error('The file is not available.');
+      const res = await fetch(url);
+      if (!res.ok) throw new Error('The file could not be downloaded.');
+      const text = await extractDocText(await res.blob(), d.name);
+      if (!text) throw new Error('No text could be read from this file. A scanned PDF holds pictures, not words.');
+      const n = await rpc('set_doc_text', { p_doc: id, p_text: text });
+      S.docReading = '';
+      await loadAll(); dirty = false; render();
+      toast('Read ' + Number(n).toLocaleString() + ' characters from ' + d.name + '.');
+    } catch (e) {
+      S.docReading = ''; render(); toast(say(e));
+    }
+  };
   setDocDesc = (id, text) => run(async () => {
     const r = must(await sb.from('docs').update({ description: text }).eq('id', id).select('id'));
     if (!r.length) throw new Error('Only the person who uploaded this document, or a Super Admin, can change its description.');
@@ -540,6 +681,20 @@
     S.user = user.id;
     const d = new Date(); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() - ((d.getDay() + 6) % 7)); WEEK0 = d.getTime();
     S.drafts = {}; S.exec = null; S.open = null; S.view = 'dashboard'; S.channel = 'general';
+    // The morning briefing, ready before they ask for it. Once a day, in the background,
+    // and only for someone who may plan other people's work. Nothing is created: the
+    // cards still wait for a click.
+    setTimeout(() => {
+      try {
+        if (!can('addTask')) return;
+        const today = isoDay(Date.now());
+        if (S.briefing && S.briefing.day === today) return;
+        if (sessionStorage.getItem('goxl_brief_' + today)) return;    // one try per tab per day
+        sessionStorage.setItem('goxl_brief_' + today, '1');
+        refreshBriefing(true);
+      } catch (_) { /* no session storage, or an older database */ }
+    }, 1500);
+
     // Today's repeating tasks, in case pg_cron is not set up on this project. Idempotent.
     try { await rpc('materialise_recurring_tasks', { p_date: isoDay(Date.now()) }); } catch (_) { /* older database, or no repeats */ }
     try { await loadAll(); } catch (e) { return showGate('Could not load your workspace', say(e)); }
