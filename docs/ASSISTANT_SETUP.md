@@ -49,7 +49,9 @@ Then open **Overview** and press **Refresh** on *Suggestions for you*.
 | | |
 |---|---|
 | Reads | your profile and permissions, projects, tasks, time entries, your daily logs, documents you can open, repeating tasks |
-| Writes | start and stop a timer, complete a task, log time you forgot, create a task, change a task, set up a repeating task, and put a suggestion card on your Overview |
+| Writes | start and stop a timer, complete a task, log time you forgot, create a task, change a task, make one task wait on another, set up a repeating task, save your daily log, and put a suggestion card on your Overview |
+| Reads (documents) | `search_docs` finds them, `read_document` opens one that has been read |
+| Reads (the rest) | your context, tasks, time, projects, people, your daily logs, repeating tasks, a project at a glance, and a draft of today's log from the time you tracked |
 | Never | delete anything, change roles, permissions or project access, invite people, or run SQL |
 
 Every write is something you could do yourself with a click, and the database refuses it
@@ -130,6 +132,70 @@ one of these costs between a few rupees and about ₹25 a month, so the choice i
 accuracy and where the audio goes, not about price. Nothing here is implemented yet; it
 is a change to `supabase/functions/assistant` and the microphone button, and nothing
 else.
+
+## While it is thinking
+
+Replies stream: the words appear as they are written, and the line under them says
+which tool is running — *Read the tasks*, *Started a timer*. A browser that cannot
+stream (an old one, or a proxy that buffers) falls back to the plain turn and simply
+waits for the whole answer.
+
+The thread is kept. Opening the Assistant again brings back the last conversation;
+**New chat** starts a fresh one.
+
+## Documents it can read
+
+A roadmap in a PDF is useless to the assistant until somebody has read it. On the **Docs**
+screen each document now has a **Read for the assistant** button: the file is downloaded
+with that person's own signed link, the text is pulled out **in their browser** — PDF
+through pdf.js, Word through mammoth, PowerPoint through JSZip, plain text as it is — and
+saved on the document's own row, up to 20,000 characters. Uploads are read automatically,
+so only files from before this change need the button.
+
+Nothing is sent anywhere to do this. A scanned PDF holds pictures rather than words, so
+it comes back with nothing and says so.
+
+Once read, a document can be searched (`search_docs`) and opened in full by the assistant
+(`read_document`), and it feeds the morning briefing.
+
+## The morning briefing
+
+For anyone whose role can create other people's tasks, the Overview has a **Morning
+briefing** card. **Read my week** sends one read of:
+
+- the text of every document that has been read — roadmaps, plans, briefs
+- every task the person can see, with assignee, estimate, due date and status
+- the last fourteen days of tracked time
+- the daily logs they are allowed to read
+- the repeating tasks
+
+and gets back three things: a few sentences on where the work stands **against what the
+documents say should be happening**, one line per person on what they finished and what is
+slipping, and at most ten proposed tasks, each assigned to a real person with the evidence
+that produced it.
+
+Each card is **Add** or **Skip**, and **Add all** creates the lot in one call. A task
+that cannot be created — the person left the project, the project is not one they can see
+— is reported with its reason and stays on the list; the rest still go in. Accepting a
+card creates the task assigned to that person, with the lead recorded as its creator; the
+database refuses anything the lead could not have typed in by hand.
+
+The briefing itself is kept in `ai_briefings`, private to the person who asked for it, so
+the morning's reading survives the cards being accepted.
+
+### It is ready before you ask
+
+The first time someone who can plan other people's work opens the Team Hub on a given
+day, the briefing is generated quietly in the background, so it is already there when
+they look. It creates nothing — the cards still wait for a click — and if it fails it
+says nothing; the button is there to try again out loud.
+
+## A task that finds you
+
+A task assigned to you by anyone else now appears in the bell, whether it came from the
+briefing, the assistant or somebody typing it in. The row is written by a database
+trigger, so it cannot be forged by the app and cannot be missed; opening it goes to the
+task rather than to chat. You are never notified about your own doing.
 
 ## Daily insights
 
