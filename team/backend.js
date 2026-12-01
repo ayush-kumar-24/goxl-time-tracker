@@ -61,12 +61,13 @@
     // Notifications, read markers and repeating tasks: loaded softly, so the page still works
     // before their migrations run.
     const soft = async q => { try { const r = await q; return r.error ? [] : (r.data || []); } catch (_) { return []; } };
-    const [nts, rds, recs, sugs] = await Promise.all([
+    const [nts, rds, recs, sugs, briefs] = await Promise.all([
       soft(sb.from('notifications').select('id,actor_id,channel,message_id,excerpt,created_at,read_at').order('id', { ascending: false }).limit(100)),
       soft(sb.from('chat_reads').select('channel,last_read_at')),
       soft(sb.from('task_recurrences').select('*').order('created_at')),
-      soft(sb.from('ai_suggestions').select('*').gte('for_day', ago(7)).order('created_at', { ascending: false }))]);
-    rs.push(nts, rds, recs, sugs);
+      soft(sb.from('ai_suggestions').select('*').gte('for_day', ago(7)).order('created_at', { ascending: false })),
+      soft(sb.from('ai_briefings').select('*').order('created_at', { ascending: false }).limit(1))]);
+    rs.push(nts, rds, recs, sugs, briefs);
     const sig = JSON.stringify(rs, (k, v) => k === 'last_seen_at' ? undefined : v);   // presence alone does not redraw the page
     const changed = sig !== lastSig; lastSig = sig;
 
@@ -100,8 +101,11 @@
       else (S.active[e.user_id] = S.active[e.user_id] || []).push({ id: e.id, task: e.task_id || '', note: e.note || '', start, hidden: !!e.hidden });   // newest first
     });
     S.suggestions = sugs.map(x => ({
-      id: x.id, kind: x.kind, title: x.title, body: x.body || '', payload: x.payload || {}, status: x.status, day: x.for_day
+      id: x.id, kind: x.kind, title: x.title, body: x.body || '', payload: x.payload || {}, status: x.status,
+      day: x.for_day, forUser: x.for_user || '', batch: x.batch || ''
     }));
+    const b = briefs[0];
+    S.briefing = b ? { day: b.for_day, summary: b.summary || '', people: b.people || [], batch: b.batch || '' } : null;
     S.recurrences = recs.map(r => ({
       id: r.id, title: r.title, project: r.project_id, who: r.assignee_id || '', est: Number(r.est_hours), priority: r.priority,
       pattern: r.pattern, days: r.days_of_week || [], from: r.starts_on || '', until: r.ends_on || '', active: !!r.active, last: r.last_run_on || ''
@@ -290,6 +294,30 @@
     S.sugBusy = false; render();
   };
 
+  refreshBriefing = async function () {
+    S.briefBusy = true; render();
+    try {
+      await callAssistant({ mode: 'briefing' });
+      await loadAll(); dirty = false;
+      const n = S.suggestions.filter(x => x.status === 'open' && x.kind === 'task' && x.forUser).length;
+      toast(n ? 'Your week, read. ' + n + ' task' + (n > 1 ? 's' : '') + ' proposed.' : 'Your week, read. Nothing worth adding today.');
+    } catch (e) { toast(say(e)); }
+    S.briefBusy = false; render();
+  };
+  // One call adds every open card of this morning's batch. Anything the database
+  // refuses stays on the list with its reason, rather than stopping the rest.
+  acceptBatch = function () {
+    const batch = S.briefing && S.briefing.batch;
+    const open = S.suggestions.filter(x => x.status === 'open' && x.kind === 'task' && x.batch === batch);
+    if (!batch || !open.length) return toast('Nothing left to add.');
+    return run(() => rpc('ai_accept_batch', { p_batch: batch }), rows => {
+      const made = (rows || []).filter(r => r.task).length, failed = (rows || []).filter(r => r.error);
+      return failed.length
+        ? made + ' added. ' + failed.length + ' could not be: ' + failed[0].error
+        : made + ' task' + (made === 1 ? '' : 's') + ' added.';
+    });
+  };
+
   acceptSuggestion = id => run(() => rpc('ai_accept_suggestion', { p_id: id }), 'Added.');
   dismissSuggestion = id => run(() => rpc('ai_dismiss_suggestion', { p_id: id }), 'Dismissed.');
 
@@ -334,8 +362,9 @@
       if (!pid) throw new Error('Choose a project for this document first.');
       const safe = f.name.replace(/[^\w.\-]+/g, '_').slice(-120), path = pid + '/' + crypto.randomUUID() + '-' + safe;
       must(await sb.storage.from('project-docs').upload(path, f, { contentType: f.type || 'application/octet-stream' }));
+      // PDF, Word and PowerPoint are read here too, so a roadmap is searchable the moment it lands.
       let preview = '';
-      if (/\.(txt|md|csv)$/i.test(f.name)) { try { preview = (await f.text()).slice(0, 8000); } catch (_) { preview = ''; } }
+      try { preview = await extractDocText(f, f.name); } catch (_) { preview = ''; }
       const row = { project_id: pid, name: f.name, file_type: (extOf(f.name) || 'file').slice(0, 12), owner_id: S.user, storage_path: path, preview_text: preview };
       let r = await sb.from('docs').insert(Object.assign({ size_bytes: f.size, mime_type: f.type || '' }, row)).select('id').single();
       if (r.error && /size_bytes|mime_type/.test(r.error.message || '')) r = await sb.from('docs').insert(row).select('id').single();   // before the docs-details migration
@@ -344,6 +373,28 @@
     }, 'Uploaded ' + f.name + '. Add a short description so others know what it is.');
   };
   docUrl = async d => d.path ? must(await sb.storage.from('project-docs').createSignedUrl(d.path, 600)).signedUrl : null;
+
+  // Reads an already-uploaded document so the assistant can use it. The file is
+  // fetched with the person's own signed link and the text never leaves their browser
+  // except to this project's own row.
+  readDoc = async function (id) {
+    const d = S.docs.find(x => x.id === id); if (!d) return;
+    S.docReading = id; render();
+    try {
+      const url = await docUrl(d);
+      if (!url) throw new Error('The file is not available.');
+      const res = await fetch(url);
+      if (!res.ok) throw new Error('The file could not be downloaded.');
+      const text = await extractDocText(await res.blob(), d.name);
+      if (!text) throw new Error('No text could be read from this file. A scanned PDF holds pictures, not words.');
+      const n = await rpc('set_doc_text', { p_doc: id, p_text: text });
+      S.docReading = '';
+      await loadAll(); dirty = false; render();
+      toast('Read ' + Number(n).toLocaleString() + ' characters from ' + d.name + '.');
+    } catch (e) {
+      S.docReading = ''; render(); toast(say(e));
+    }
+  };
   setDocDesc = (id, text) => run(async () => {
     const r = must(await sb.from('docs').update({ description: text }).eq('id', id).select('id'));
     if (!r.length) throw new Error('Only the person who uploaded this document, or a Super Admin, can change its description.');

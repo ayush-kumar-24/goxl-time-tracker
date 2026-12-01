@@ -50,6 +50,7 @@ Then open **Overview** and press **Refresh** on *Suggestions for you*.
 |---|---|
 | Reads | your profile and permissions, projects, tasks, time entries, your daily logs, documents you can open, repeating tasks |
 | Writes | start and stop a timer, complete a task, log time you forgot, create a task, change a task, set up a repeating task, and put a suggestion card on your Overview |
+| Reads (documents) | `search_docs` finds them, `read_document` opens one that has been read |
 | Never | delete anything, change roles, permissions or project access, invite people, or run SQL |
 
 Every write is something you could do yourself with a click, and the database refuses it
@@ -130,6 +131,46 @@ one of these costs between a few rupees and about ₹25 a month, so the choice i
 accuracy and where the audio goes, not about price. Nothing here is implemented yet; it
 is a change to `supabase/functions/assistant` and the microphone button, and nothing
 else.
+
+## Documents it can read
+
+A roadmap in a PDF is useless to the assistant until somebody has read it. On the **Docs**
+screen each document now has a **Read for the assistant** button: the file is downloaded
+with that person's own signed link, the text is pulled out **in their browser** — PDF
+through pdf.js, Word through mammoth, PowerPoint through JSZip, plain text as it is — and
+saved on the document's own row, up to 20,000 characters. Uploads are read automatically,
+so only files from before this change need the button.
+
+Nothing is sent anywhere to do this. A scanned PDF holds pictures rather than words, so
+it comes back with nothing and says so.
+
+Once read, a document can be searched (`search_docs`) and opened in full by the assistant
+(`read_document`), and it feeds the morning briefing.
+
+## The morning briefing
+
+For anyone whose role can create other people's tasks, the Overview has a **Morning
+briefing** card. **Read my week** sends one read of:
+
+- the text of every document that has been read — roadmaps, plans, briefs
+- every task the person can see, with assignee, estimate, due date and status
+- the last fourteen days of tracked time
+- the daily logs they are allowed to read
+- the repeating tasks
+
+and gets back three things: a few sentences on where the work stands **against what the
+documents say should be happening**, one line per person on what they finished and what is
+slipping, and at most ten proposed tasks, each assigned to a real person with the evidence
+that produced it.
+
+Each card is **Add** or **Skip**, and **Add all** creates the lot in one call. A task
+that cannot be created — the person left the project, the project is not one they can see
+— is reported with its reason and stays on the list; the rest still go in. Accepting a
+card creates the task assigned to that person, with the lead recorded as its creator; the
+database refuses anything the lead could not have typed in by hand.
+
+The briefing itself is kept in `ai_briefings`, private to the person who asked for it, so
+the morning's reading survives the cards being accepted.
 
 ## Daily insights
 

@@ -56,6 +56,16 @@ fresh goxl_test_ai; migrate goxl_test_ai
 python3 tests/run_assistant_tests.py "$(dsn goxl_test_ai)" || rc=1
 dropdb --if-exists goxl_test_ai
 
+echo; echo "== Document text the assistant can read =="
+fresh goxl_test_doctext; migrate goxl_test_doctext
+python3 tests/run_doctext_tests.py "$(dsn goxl_test_doctext)" || rc=1
+dropdb --if-exists goxl_test_doctext
+
+echo; echo "== Morning briefing: tasks for other people, added in one go =="
+fresh goxl_test_brief; migrate goxl_test_brief
+python3 tests/run_briefing_tests.py "$(dsn goxl_test_brief)" || rc=1
+dropdb --if-exists goxl_test_brief
+
 echo; echo "== Document details =="
 fresh goxl_test_docs; migrate goxl_test_docs
 python3 tests/run_docs_tests.py "$(dsn goxl_test_docs)" || rc=1
