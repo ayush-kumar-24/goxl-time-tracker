@@ -281,6 +281,41 @@ td.wrapc{white-space:normal;min-width:160px;max-width:240px}
 .toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:var(--forest-deep);color:var(--bg);padding:10px 16px;border-radius:var(--r);z-index:60;font-weight:500;max-width:90vw;border-bottom:2px solid var(--lime)}
 .note{font-size:12px;color:var(--muted);margin-top:16px}
 /* Work Intelligence Engine screens */
+/* Founder dashboard: progress for each project */
+.pgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:14px}
+.pcard{position:relative;border:1px solid var(--line);border-radius:var(--r);padding:14px 16px 12px;background:var(--panel);display:flex;flex-direction:column;gap:10px;min-width:0}
+.pcard .ptitle{display:flex;align-items:center;gap:8px;padding-right:40px;font-weight:600;color:var(--ink)}
+.pcard .ptitle i{width:10px;height:10px;border-radius:50%;flex:none}
+.pcard .pct{font:700 26px/1 var(--display);color:var(--forest)}
+.pcard .pct small{font:500 12px/1 var(--body);color:var(--muted);margin-left:6px}
+.pcard .bar{height:10px}
+.pkv{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
+.pkv div{background:var(--soft);border-radius:var(--r);padding:6px 8px;min-width:0}
+.pkv b{display:block;font:600 13.5px/1.2 var(--mono)} .pkv span{font-size:11px;color:var(--muted)}
+.pkv .bad b{color:var(--bad)} .pkv .warn b{color:var(--warn)}
+.pins{margin:0;padding-left:18px;display:flex;flex-direction:column;gap:3px;font-size:12.5px}
+.pfoot{display:flex;align-items:center;gap:6px;flex-wrap:wrap;border-top:1px solid var(--line);padding-top:9px}
+.pfoot .faces{display:flex} .pfoot .faces .av{margin-right:-5px;box-shadow:0 0 0 2px var(--panel)}
+.plegend{display:flex;gap:12px;flex-wrap:wrap;font-size:11.5px;color:var(--muted)} .plegend i{display:inline-block;width:8px;height:8px;border-radius:2px;margin-right:5px}
+.ptotal{display:flex;align-items:center;gap:14px;flex-wrap:wrap;margin-bottom:14px}
+.ptotal .bar{flex:1;min-width:180px;height:12px}
+/* Floating AI: one button on every screen, and a small one on each project card */
+.aifab{position:fixed;right:22px;bottom:22px;z-index:19;width:54px;height:54px;border-radius:50%;border:0;cursor:pointer;background:var(--forest);color:var(--lime);display:grid;place-items:center;box-shadow:0 8px 24px rgba(15,42,30,.35),0 0 0 3px var(--lime) inset;transition:transform .15s}
+.aifab:hover{transform:translateY(-2px) scale(1.04)}
+.aifab .spark{animation:aipulse 2.6s ease-in-out infinite}
+.aifab.open{background:var(--panel);color:var(--forest);box-shadow:0 8px 24px rgba(15,42,30,.25),0 0 0 1px var(--line) inset}
+.aifab.open .spark{animation:none}
+@keyframes aipulse{0%,100%{transform:scale(1);opacity:1}50%{transform:scale(1.12);opacity:.85}}
+@media (prefers-reduced-motion:reduce){.aifab .spark,.aimini .spark{animation:none}.aifab{transition:none}}
+.aidock{position:fixed;right:22px;bottom:88px;z-index:18;width:min(420px,calc(100vw - 32px));height:min(620px,calc(100dvh - 120px));display:flex;flex-direction:column;box-shadow:0 18px 48px rgba(15,42,30,.28);border-radius:var(--r)}
+.aidock .aiwrap{height:100%}
+.aidock .aifeed{padding:14px 12px}
+.aidock .aim{max-width:100%}
+.aidock .aifoot{display:none}
+.aidock .aihead{padding:10px 12px;gap:8px;flex-wrap:wrap}.aidock .aihead .sub{display:none}.aidock .aihead .sp{flex-wrap:wrap;justify-content:flex-end;gap:6px}.aidock .aihead .vbtn,.aidock .aihead .btn.sm{padding:5px 9px}
+.aimini{position:absolute;top:10px;right:10px;width:32px;height:32px;border-radius:50%;border:1px solid var(--line);background:var(--panel);color:var(--forest);cursor:pointer;display:grid;place-items:center;box-shadow:0 2px 8px rgba(15,42,30,.12);transition:transform .12s,background .12s}
+.aimini:hover{background:var(--forest);color:var(--lime);transform:scale(1.08)}
+@media(max-width:820px){.aifab{right:16px;bottom:16px}.aidock{right:16px;bottom:80px;height:calc(100dvh - 110px)}.aidock .aifeed{height:auto}.pkv{grid-template-columns:repeat(2,1fr)}}
 .health{display:flex;align-items:center;gap:10px;padding:10px 14px;border-radius:var(--r);font-weight:600;margin-bottom:16px;border-left:4px solid}
 .health.Green{background:var(--good-soft);color:var(--good);border-color:var(--good)}
 .health.Attention{background:var(--warn-soft);color:var(--warn);border-color:var(--warn)}
@@ -376,6 +411,7 @@ kbd{font:10.5px var(--mono);border:1px solid var(--line);border-bottom-width:2px
     <main id="main"></main>
   </div>
 </div>
+<div id="aidock"></div>
 <div id="overlay"></div>
 <div id="toast"></div>
 
@@ -656,7 +692,9 @@ function askAI(text){
   S.ai.msgs.push({role:'user', text, at:Date.now()}); S.ai.draft=''; S.ai.err=''; S.ai.last=text; S.ai.busy=true; S.ai.step=AI_STEPS[0]; render();
   let i=0; const tick=setInterval(()=>{ S.ai.step=AI_STEPS[Math.min(++i,AI_STEPS.length-1)]; const el=$('#aifeed .aib .muted'); if(el) el.textContent=S.ai.step; }, 700);
   setTimeout(()=>{ clearInterval(tick); S.ai.busy=false; S.ai.step='';
-    S.ai.msgs.push({role:'assistant', text:DEMO_REPLY, at:Date.now(), tools:['get_my_context','list_tasks']}); render(); }, 1600);
+    const pj=visProjects().find(p=>text.toLowerCase().includes(p.name.toLowerCase()));
+    S.ai.msgs.push(pj ? {role:'assistant', text:projectBrief(projectProgress(pj))+'\n\n(Demo answer, worked out from the board and timers.)', at:Date.now(), tools:['list_projects','list_tasks','get_time_summary']}
+                      : {role:'assistant', text:DEMO_REPLY, at:Date.now(), tools:['get_my_context','list_tasks']}); render(); }, 1600);
 }
 
 function refreshInsights(){
@@ -1085,6 +1123,72 @@ views.log = () => {
 };
 const hPill = h => h==='High'?'<span class="chip bad">High</span>':h==='Medium'?'<span class="chip warn">Medium</span>':`<span class="chip">${esc(h||'—')}</span>`;
 const clip = (s,n) => !s?'—':(s.length>n?s.slice(0,n)+'…':s);
+/* ---------- Project-wise progress for the founder ----------
+   Built from the task board and the timers, so it is live: no one has to fill anything in.
+   Progress is weighted by estimated hours, so one big task counts for more than three small ones. */
+const SPARK = (n=18) => `<svg class="spark" viewBox="0 0 24 24" width="${n}" height="${n}" fill="currentColor" aria-hidden="true"><path d="M12 2l1.9 5.6L19.5 9.5l-5.6 1.9L12 17l-1.9-5.6L4.5 9.5l5.6-1.9z"/><path d="M19 14l.9 2.6 2.6.9-2.6.9L19 21l-.9-2.6-2.6-.9 2.6-.9z" opacity=".75"/></svg>`;
+const PHEALTH = {done:['Complete','good'], ok:['On track','good'], risk:['At risk','warn'], off:['Off track','bad'], idle:['Not started','']};
+function projectProgress(p){
+  const ts=S.tasks.filter(t=>t.project===p.id), open=ts.filter(t=>t.status!=='done');
+  const isDone=t=>t.status==='done', isBl=t=>blocked(t), isDoing=t=>t.status==='doing';
+  const est=ts.reduce((a,t)=>a+(+t.est||0),0)||0, w=t=>(+t.est||0)||1, wAll=ts.reduce((a,t)=>a+w(t),0)||1;
+  const seg={done:ts.filter(isDone).reduce((a,t)=>a+w(t),0), doing:ts.filter(isDoing).reduce((a,t)=>a+w(t),0), blocked:ts.filter(isBl).reduce((a,t)=>a+w(t),0)};
+  seg.todo=Math.max(0,wAll-seg.done-seg.doing-seg.blocked);
+  const pct=ts.length?Math.round(seg.done/wAll*100):0;
+  const E=allEntries().filter(e=>TP(e.task)===p.id), WE=weekEntries().filter(e=>TP(e.task)===p.id);
+  const logged=E.reduce((a,e)=>a+emin(e),0), week=WE.reduce((a,e)=>a+emin(e),0);
+  const live=Object.entries(S.active).flatMap(([pid,rs])=>(rs||[]).filter(r=>TP(r.task)===p.id).map(r=>pid));
+  const td=today(), overdue=open.filter(t=>t.due&&t.due<td).sort((a,b)=>a.due<b.due?-1:1);
+  const bl=open.filter(isBl), over=open.filter(t=>t.est>0&&taskMin(t.id)>t.est*60*1.2);
+  const urgent=open.filter(t=>t.priority==='urgent'||t.priority==='high');
+  const by={}; E.forEach(e=>{ by[e.person]=(by[e.person]||0)+emin(e); });
+  const people=Object.entries(by).sort((a,b)=>b[1]-a[1]).map(x=>x[0]);
+  // The one open task that, once done, frees the most other work.
+  const unblocker=open.map(t=>({t,n:S.tasks.filter(x=>x.status!=='done'&&x.deps.includes(t.id)).length})).filter(x=>x.n>0).sort((a,b)=>b.n-a.n)[0];
+  const health = !ts.length ? 'idle' : !open.length ? 'done'
+    : (overdue.length>=2 || (open.length>=2 && bl.length/open.length>=.5)) ? 'off'
+    : (overdue.length || bl.length || over.length) ? 'risk'
+    : (!logged && !ts.some(isDoing)) ? 'idle' : 'ok';
+  const ins=[];
+  if(unblocker) ins.push(`Finishing <b>${esc(clip(unblocker.t.title,40))}</b> (${esc(P(unblocker.t.who).name.split(' ')[0])}) unblocks ${unblocker.n} task${unblocker.n>1?'s':''}.`);
+  if(overdue.length) ins.push(`${overdue.length} overdue — oldest <b>${esc(clip(overdue[0].title,36))}</b>, due ${esc(overdue[0].due)}.`);
+  if(over.length) ins.push(`Over estimate: <b>${esc(clip(over[0].title,36))}</b> at ${h(taskMin(over[0].id))} of ${over[0].est}h${over.length>1?` (+${over.length-1} more)`:''}.`);
+  if(open.length && !week) ins.push('No time logged on it this week.');
+  if(!p.lead) ins.push('No project lead yet.');
+  if(!open.length && ts.length) ins.push('Every task is done.');
+  if(!ins.length && urgent.length) ins.push(`${urgent.length} high-priority task${urgent.length>1?'s':''} still open.`);
+  if(!ins.length && ts.length) ins.push('Moving steadily. Nothing needs you here.');
+  return {p,ts,open,pct,seg,wAll,est,logged,week,live,overdue,bl,over,people,health,ins,doneN:ts.filter(isDone).length};
+}
+function projectBrief(x){   // plain text, for the assistant's demo answer
+  return `**${x.p.name}** is ${x.pct}% done (${x.doneN} of ${x.ts.length} tasks, weighted by estimate) — ${PHEALTH[x.health][0].toLowerCase()}.\n\n`
+   + `- ${h(x.logged)} logged against ${x.est}h estimated, ${h(x.week)} this week\n`
+   + `- ${x.bl.length} blocked, ${x.overdue.length} overdue, ${x.open.length} open\n`
+   + x.ins.map(s=>'- '+s.replace(/<\/?b>/g,'**')).join('\n');
+}
+function projectProgressCard(){
+  const L=visProjects().map(projectProgress);
+  if(!L.length) return '';
+  const W=L.reduce((a,x)=>a+x.wAll*(x.ts.length?1:0),0)||1, D=L.reduce((a,x)=>a+x.seg.done,0), tot=Math.round(D/W*100);
+  const cnt=k=>L.filter(x=>x.health===k).length;
+  const segBar=x=>{ const t=x.wAll||1; return `<div class="bar" role="img" aria-label="${x.pct}% done">`
+    + [['done','var(--good)'],['doing','var(--c4)'],['blocked','var(--bad)'],['todo','var(--line)']].map(([k,c])=>x.seg[k]?`<span style="width:${x.seg[k]/t*100}%;background:${c}" title="${k}"></span>`:'').join('')+'</div>'; };
+  return `<div class="card"><h2>Project progress <small>${L.length} project${L.length>1?'s':''} · live from the task board and timers</small></h2>
+    <div class="ptotal"><b class="mono" style="font-size:15px">${tot}%</b><span class="muted">across all projects</span>
+      <div class="bar">${L.filter(x=>x.ts.length).map(x=>`<span title="${esc(x.p.name)} ${x.pct}%" style="width:${x.seg.done/W*100}%;background:${x.p.c}"></span>`).join('')}</div>
+      ${['ok','risk','off','done'].filter(k=>cnt(k)).map(k=>`<span class="chip ${PHEALTH[k][1]}">${cnt(k)} ${PHEALTH[k][0].toLowerCase()}</span>`).join('')}</div>
+    <div class="pgrid">${L.map(x=>`<div class="pcard">
+      <button class="aimini" data-act="aiproj" data-id="${esc(x.p.id)}" title="Ask AI about ${esc(x.p.name)}" aria-label="Ask the assistant about ${esc(x.p.name)}">${SPARK(16)}</button>
+      <div class="ptitle"><i style="background:${x.p.c}"></i><span class="grow">${esc(x.p.name)}</span><span class="chip ${PHEALTH[x.health][1]}">${PHEALTH[x.health][0]}</span></div>
+      <div style="display:flex;align-items:baseline;justify-content:space-between;gap:8px"><span class="pct">${x.pct}%<small>${x.doneN} of ${x.ts.length} tasks done</small></span>${x.live.length?`<span class="chip good" title="Timers running now">${x.live.length} working now</span>`:''}</div>
+      ${segBar(x)}
+      <div class="pkv"><div><b>${(x.logged/60).toFixed(1)}h</b><span>of ${x.est}h est.</span></div><div><b>${(x.week/60).toFixed(1)}h</b><span>this week</span></div>
+        <div class="${x.bl.length?'bad':''}"><b>${x.bl.length}</b><span>blocked</span></div><div class="${x.overdue.length?'warn':''}"><b>${x.overdue.length}</b><span>overdue</span></div></div>
+      <ul class="pins">${x.ins.slice(0,3).map(s=>`<li>${s}</li>`).join('')}</ul>
+      <div class="pfoot"><span class="faces">${x.people.slice(0,5).map(av).join('')}</span><span class="muted" style="font-size:11.5px">${x.p.lead?'Lead: '+esc(P(x.p.lead).name):''}</span>
+        <button class="btn sm" style="margin-left:auto" data-act="nav" data-id="projects">Open</button></div></div>`).join('')}</div>
+    <div class="plegend" style="margin-top:10px"><span><i style="background:var(--good)"></i>Done</span><span><i style="background:var(--c4)"></i>In progress</span><span><i style="background:var(--bad)"></i>Blocked</span><span><i style="background:var(--line)"></i>To do</span><span>Bars are weighted by estimated hours.</span></div></div>`;
+}
 views.founder = () => {
   if(!can('founderDash')) return '<div class="card"><h2>No access</h2><p class="muted" style="margin:0">Your role cannot open the founder dashboard. Ask a Super Admin to change this.</p></div>';
   const {from,to}=logRange(), logs=S.logs.filter(l=>l.employee.date>=from&&l.employee.date<=to), D=buildDash(logs), s=D.teamSummary, X=S.exec;
@@ -1097,6 +1201,7 @@ views.founder = () => {
     <button class="btn pri" data-act="execsum">Generate executive summary</button><span class="mono muted">${from} → ${to} · ${logs.length} log(s)</span></div>
   <div class="health ${hc}"><span>Overall team health: ${esc(s.overallHealth)}</span></div>
   <div class="stack">
+  ${projectProgressCard()}
   <div class="card"><h2>Log status today <small>${sub.length} of ${need.length} submitted</small></h2><div class="meta">${sub.map(m=>`<span class="chip good">${esc(m.name)}</span>`).join('')}${miss.map(m=>`<span class="chip warn">${esc(m.name)}: no log yet</span>`).join('')}</div></div>
   <div class="card"><h2>Summary</h2><div class="stat-grid">${stats.map(([l,n])=>`<div class="stat"><div class="num">${n}</div><div class="lbl">${l}</div></div>`).join('')}</div></div>
   <div class="card"><h2>Contributor dashboard</h2><div class="tablewrap"><table><thead><tr><th>Contributor</th><th class="r">Total</th><th class="r">Done</th><th class="r">Pending</th><th class="r">Blocked</th><th class="r">Hours</th><th class="r">Productivity</th><th>Achievement</th><th>Bottleneck</th><th>Support needed</th></tr></thead><tbody>
@@ -1267,11 +1372,12 @@ const toggleListening = () => S.voice.listening ? stopListening() : startListeni
 // Hands-free: after the reply has been read out, the microphone opens again by itself.
 function afterReply(text){
   if (!S.voice.speak && !S.voice.hands) return;
-  speakReply(text, () => { if (S.voice.hands && S.view === 'assistant') setTimeout(startListening, 250); });
+  speakReply(text, () => { if (S.voice.hands && aiShown()) setTimeout(startListening, 250); });
 }
 // Called from render(): speaks a reply once, the first time it appears.
+const aiShown = () => S.view === 'assistant' || !!S.aiDock;
 function voiceOnRender(){
-  if (S.view !== 'assistant') return;
+  if (!aiShown()) return;
   const last = S.ai.msgs[S.ai.msgs.length - 1];
   if (!last || last.role !== 'assistant' || last.spoken) return;
   last.spoken = true;
@@ -1306,7 +1412,7 @@ function aiChips(){
   c.push(['How was my week?', 'How did my week go? Where did my hours actually go?']);
   return c.slice(0,6);
 }
-views.assistant = () => {
+views.assistant = (docked) => {
   const m=S.ai.msgs, me=P(S.user);
   const feed = m.length
     ? m.map((x,i)=>`<div class="aim ${x.role==='user'?'me':''}">
@@ -1326,7 +1432,8 @@ views.assistant = () => {
         ${canHear()||canSpeak()?`<select id="aiLang" class="vsel" aria-label="Voice language" title="Language for speaking and listening">${VOICE_LANGS.map(([v,n])=>`<option value="${v}" ${S.voice.lang===v?'selected':''}>${n}</option>`).join('')}</select>`:''}
         ${canSpeak()?`<button class="vbtn ${S.voice.speak?'on':''}" data-act="aispeak" aria-pressed="${S.voice.speak}" title="${S.voice.speak?'Replies are read aloud':'Read replies aloud'}">${S.voice.speak?SPK_ON:SPK_OFF}</button>`:''}
         ${canHear()&&canSpeak()?`<button class="vbtn ${S.voice.hands?'on':''}" data-act="aihands" aria-pressed="${S.voice.hands}" title="Hands-free: after each reply the microphone opens again">Hands-free</button>`:''}
-        ${m.length?'<button class="btn sm" data-act="ainew">New chat</button>':''}</div></div>
+        ${m.length?'<button class="btn sm" data-act="ainew">New chat</button>':''}
+        ${docked?`<button class="btn sm" data-act="aifull" title="Open the full assistant screen">Expand</button><button class="btn sm" data-act="aidock" aria-label="Close the assistant">✕</button>`:''}</div></div>
     <div class="aifeed" id="aifeed">${feed}${thinking}</div>
     ${S.ai.err?`<div class="aierr"><span>${esc(S.ai.err)}</span>${S.ai.last?`<button class="btn sm" data-act="airetry">Try again</button>`:''}</div>`:''}
     ${S.voice.err?`<div class="aierr"><span>${esc(S.voice.err)}</span></div>`:''}
@@ -1831,8 +1938,16 @@ function renderDrawer(){
     <div class="sec"><h3>Time entries</h3>${ents.length?ents.map(e=>`<div class="li">${av(e.person)}<div class="grow">${dayLbl(e.start)} ${tm(e.start)} to ${e.live?'now':tm(e.end)}</div><span class="mono">${h(emin(e))}</span></div>`).join(''):'<p class="muted" style="margin:0">No time logged yet.</p>'}</div>
   </div></div>`;
 }
+// The floating AI button sits on every screen except the assistant's own; it opens the chat in a panel.
+function renderDock(){
+  const d=$('#aidock'); if(!d) return;
+  if(S.view==='assistant'){ S.aiDock=false; d.innerHTML=''; return; }
+  d.innerHTML=(S.aiDock?`<div class="aidock" role="dialog" aria-label="Assistant">${views.assistant(true)}</div>`:'')
+    +`<button class="aifab ${S.aiDock?'open':''}" data-act="aidock" aria-expanded="${!!S.aiDock}" aria-label="${S.aiDock?'Close the assistant':'Ask the AI assistant'}" title="${S.aiDock?'Close':'Ask AI  ( / for full screen )'}">${S.aiDock?'<span style="font-size:20px;line-height:1">✕</span>':SPARK(24)}</button>`;
+}
 function render(){ if(!navOk([S.view])) S.view='dashboard'; if(!visChannels().some(c=>c[0]===S.channel)) S.channel='general'; if(S.view==='chat'){ if(S.newFor!==S.channel){ S.newFor=S.channel; S.newFrom[S.channel]=unreadIn(S.channel)?lastRead(S.channel):0; } markChannelRead(S.channel); } else S.newFor=null; renderSide(); renderTop(); const m=$('#main'); m.innerHTML=views[S.view](); if(S.view==='docs') loadDocBody(); renderDrawer(); if(S.view==='chat') afterChatRender();
-  if(S.view==='assistant'){
+  renderDock();
+  if(aiShown()){
     const b=$('#aifeed'); if(b) b.scrollTop=b.scrollHeight;
     const i=$('#aiIn');
     if(i){ i.style.height='auto'; i.style.height=Math.min(i.scrollHeight,150)+'px';
@@ -1857,6 +1972,11 @@ document.addEventListener('click', e=>{
   const a=el.dataset.act, id=el.dataset.id;
   if(a==='close'){ if(e.target!==el && el.classList.contains('shade')) return; S.open=null; renderDrawer(); }
   else if(a==='nav'){ if(S.view==='assistant'&&id!=='assistant'){ S.voice.hands=false; hushVoice(); } S.view=id; S.open=null; render(); }
+  else if(a==='aidock'){ S.aiDock=!S.aiDock; if(!S.aiDock){ S.voice.hands=false; hushVoice(); } render(); }
+  else if(a==='aifull'){ S.aiDock=false; S.view='assistant'; S.open=null; render(); }
+  else if(a==='aiproj'){ const pr=projects.find(x=>x.id===id); if(!pr) return; if(S.view!=='assistant') S.aiDock=true;
+    if(S.ai.busy){ render(); return toast('The assistant is still answering. Ask again in a moment.'); }
+    askAI('How is '+pr.name+' progressing? Give me the percent done, what is blocked or overdue, and the one thing I should push on.'); }
   else if(a==='open'){ S.open=id; renderDrawer(); }
   else if(a==='newtask'){ if(!can('addTask')) return toast('Your role cannot add tasks.'); S.open='new'; renderDrawer(); }
   else if(a==='newproject'){ if(!can('addProject')) return toast('Your role cannot create projects.'); S.open='newproject'; S.npFiles=[]; renderDrawer(); }
@@ -1973,6 +2093,7 @@ document.addEventListener('change', e=>{
 document.addEventListener('keydown', e=>{
   // "/" anywhere outside a field opens the assistant with the box focused.
   if(e.key==='Escape' && (S.voice.listening || S.voice.hands || S.voice.pending)){ S.voice.hands=false; saveVoicePrefs(); hushVoice(); render(); return; }
+  if(e.key==='Escape' && S.aiDock && S.open===null){ S.aiDock=false; render(); return; }
   if(e.key==='/' && !/^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName) && !e.metaKey && !e.ctrlKey && S.open===null){
     e.preventDefault(); S.view='assistant'; render(); return; }
   if(e.target.id==='aiIn' && e.key==='Enter' && !e.shiftKey){ e.preventDefault(); const x=e.target.value.trim(); if(x) askAI(x); return; }
