@@ -66,6 +66,11 @@ fresh goxl_test_brief; migrate goxl_test_brief
 python3 tests/run_briefing_tests.py "$(dsn goxl_test_brief)" || rc=1
 dropdb --if-exists goxl_test_brief
 
+echo; echo "== A task someone assigns you reaches your bell =="
+fresh goxl_test_tasknotif; migrate goxl_test_tasknotif
+python3 tests/run_tasknotif_tests.py "$(dsn goxl_test_tasknotif)" || rc=1
+dropdb --if-exists goxl_test_tasknotif
+
 echo; echo "== Document details =="
 fresh goxl_test_docs; migrate goxl_test_docs
 python3 tests/run_docs_tests.py "$(dsn goxl_test_docs)" || rc=1
@@ -81,8 +86,9 @@ fresh goxl_test_chatedit; migrate goxl_test_chatedit
 python3 tests/run_chat_edit_tests.py "$(dsn goxl_test_chatedit)" || rc=1
 dropdb --if-exists goxl_test_chatedit
 
-echo; echo "== Assistant: conversation history trimming =="
+echo; echo "== Assistant: conversation history trimming and streamed replies =="
 if command -v node >/dev/null; then node functions/assistant/history.test.mjs || rc=1
+  node functions/assistant/stream.test.mjs || rc=1
 else echo "SKIP node not installed"; fi
 
 echo; echo "== Migrations can be applied twice without error =="

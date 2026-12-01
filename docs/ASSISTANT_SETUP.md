@@ -49,8 +49,9 @@ Then open **Overview** and press **Refresh** on *Suggestions for you*.
 | | |
 |---|---|
 | Reads | your profile and permissions, projects, tasks, time entries, your daily logs, documents you can open, repeating tasks |
-| Writes | start and stop a timer, complete a task, log time you forgot, create a task, change a task, set up a repeating task, and put a suggestion card on your Overview |
+| Writes | start and stop a timer, complete a task, log time you forgot, create a task, change a task, make one task wait on another, set up a repeating task, save your daily log, and put a suggestion card on your Overview |
 | Reads (documents) | `search_docs` finds them, `read_document` opens one that has been read |
+| Reads (the rest) | your context, tasks, time, projects, people, your daily logs, repeating tasks, a project at a glance, and a draft of today's log from the time you tracked |
 | Never | delete anything, change roles, permissions or project access, invite people, or run SQL |
 
 Every write is something you could do yourself with a click, and the database refuses it
@@ -132,6 +133,16 @@ accuracy and where the audio goes, not about price. Nothing here is implemented 
 is a change to `supabase/functions/assistant` and the microphone button, and nothing
 else.
 
+## While it is thinking
+
+Replies stream: the words appear as they are written, and the line under them says
+which tool is running — *Read the tasks*, *Started a timer*. A browser that cannot
+stream (an old one, or a proxy that buffers) falls back to the plain turn and simply
+waits for the whole answer.
+
+The thread is kept. Opening the Assistant again brings back the last conversation;
+**New chat** starts a fresh one.
+
 ## Documents it can read
 
 A roadmap in a PDF is useless to the assistant until somebody has read it. On the **Docs**
@@ -171,6 +182,20 @@ database refuses anything the lead could not have typed in by hand.
 
 The briefing itself is kept in `ai_briefings`, private to the person who asked for it, so
 the morning's reading survives the cards being accepted.
+
+### It is ready before you ask
+
+The first time someone who can plan other people's work opens the Team Hub on a given
+day, the briefing is generated quietly in the background, so it is already there when
+they look. It creates nothing — the cards still wait for a click — and if it fails it
+says nothing; the button is there to try again out loud.
+
+## A task that finds you
+
+A task assigned to you by anyone else now appears in the bell, whether it came from the
+briefing, the assistant or somebody typing it in. The row is written by a database
+trigger, so it cannot be forged by the app and cannot be missed; opening it goes to the
+task rather than to chat. You are never notified about your own doing.
 
 ## Daily insights
 

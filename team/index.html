@@ -185,6 +185,9 @@ td.wrapc{white-space:normal;min-width:160px;max-width:240px}
 .aib ul,.aib ol{margin:4px 0 9px;padding-left:20px} .aib li{margin:2px 0}
 .aib code{font-family:var(--mono);font-size:12px;background:var(--soft);padding:1px 5px;border-radius:4px}
 .aib .mh{font-weight:700}
+.aib .streaming{white-space:pre-wrap}
+.aib .streaming::after{content:'';display:inline-block;width:7px;height:14px;margin-left:2px;vertical-align:-2px;background:var(--accent);animation:aicaret 1s steps(2) infinite}
+@keyframes aicaret{0%,50%{opacity:1}51%,100%{opacity:0}}
 .aiwhen{font-size:11px;color:var(--muted);margin-top:6px}
 .aidid{display:flex;gap:6px;flex-wrap:wrap;margin-top:9px;padding-top:8px;border-top:1px dashed var(--line)}
 .aidid .chip{background:var(--accent-soft);color:var(--forest)}
@@ -445,7 +448,7 @@ const S = {
   user:'viraj', view:'dashboard', channel:'general', open:null, reportTab:'weekly',
   fPerson:'all', fProject:'all', docSel:'d1', docQ:'', docProj:'all', docEdit:false, docReading:'',
   active:{}, seq:100, recurrences:[],
-  ai:{conv:null, msgs:[], busy:false, draft:'', err:'', last:'', step:''}, suggestions:[], sugBusy:false, briefing:null, briefBusy:false,
+  ai:{conv:null, msgs:[], busy:false, draft:'', err:'', last:'', step:'', loaded:false, toolsNow:[]}, suggestions:[], sugBusy:false, briefing:null, briefBusy:false,
   voice:{listening:false, heard:'', speak:false, hands:false, lang:'en-IN', err:'', speaking:false, pending:'', left:0, vad:''},
   tasks:[
     {id:'t1', title:'Finalize PID scoring schema',        project:'clarityos', who:'ayush',   est:6,  status:'done',  deps:[]},
@@ -694,10 +697,21 @@ function askAI(text){
   text=String(text||'').trim(); if(!text) return;
   S.ai.msgs.push({role:'user', text, at:Date.now()}); S.ai.draft=''; S.ai.err=''; S.ai.last=text; S.ai.busy=true; S.ai.step=AI_STEPS[0]; render();
   let i=0; const tick=setInterval(()=>{ S.ai.step=AI_STEPS[Math.min(++i,AI_STEPS.length-1)]; const el=$('#aifeed .aib .muted'); if(el) el.textContent=S.ai.step; }, 700);
-  setTimeout(()=>{ clearInterval(tick); S.ai.busy=false; S.ai.step='';
+  setTimeout(()=>{
+    clearInterval(tick); S.ai.busy=false; S.ai.step='';
     const pj=visProjects().find(p=>text.toLowerCase().includes(p.name.toLowerCase()));
-    S.ai.msgs.push(pj ? {role:'assistant', text:projectBrief(projectProgress(pj))+'\n\n(Demo answer, worked out from the board and timers.)', at:Date.now(), tools:['list_projects','list_tasks','get_time_summary']}
-                      : {role:'assistant', text:DEMO_REPLY, at:Date.now(), tools:['get_my_context','list_tasks']}); render(); }, 1600);
+    const full = pj ? projectBrief(projectProgress(pj))+'\n\n(Demo answer, worked out from the board and timers.)' : DEMO_REPLY;
+    const m = {role:'assistant', text:'', at:Date.now(), streaming:true,
+               tools: pj?['list_projects','list_tasks','get_time_summary']:['get_my_context','list_tasks']};
+    S.ai.msgs.push(m); render();
+    const words=full.split(' '); let k=0;                       // the same painting the live stream does
+    const w=setInterval(()=>{
+      m.text += (k?' ':'') + words[k++];
+      const el=document.querySelector('#aifeed .aim:last-child .aib .streaming'); if(el) el.textContent=m.text;
+      const f=$('#aifeed'); if(f) f.scrollTop=f.scrollHeight;
+      if(k>=words.length){ clearInterval(w); m.streaming=false; render(); }
+    }, 26);
+  }, 900);
 }
 
 function refreshInsights(){
@@ -1442,7 +1456,9 @@ const AI_DID = {
   get_daily_logs:'Read your daily logs', list_repeating_tasks:'Checked your repeats',
   start_timer:'Started a timer', start_general_timer:'Started a timer', stop_timer:'Paused the timer',
   complete_task:'Marked it done', log_time:'Logged the time', create_task:'Created a task',
-  update_task:'Updated a task', create_repeating_task:'Set up a repeat', suggest:'Added a suggestion'
+  update_task:'Updated a task', create_repeating_task:'Set up a repeat', suggest:'Added a suggestion',
+  get_project_overview:'Looked at the project', draft_daily_log:'Read today\'s timers', submit_daily_log:'Saved your daily log',
+  add_dependency:'Made it wait on another task', remove_dependency:'Removed a dependency', read_document:'Read a document'
 };
 const greeting = () => { const h=new Date().getHours(); return h<5?'Still up':h<12?'Good morning':h<17?'Good afternoon':'Good evening'; };
 // Openers worth a click, built from this person's own work so they are never empty words.
@@ -1464,7 +1480,7 @@ views.assistant = (docked) => {
   const feed = m.length
     ? m.map((x,i)=>`<div class="aim ${x.role==='user'?'me':''}">
         ${x.role==='user'?av(S.user):'<div class="aiav sm">AI</div>'}
-        <div class="aib">${fmtMsg(x.text, [])}
+        <div class="aib">${x.streaming?`<div class="streaming">${esc(x.text)}</div>`:fmtMsg(x.text, [])}
           ${x.tools&&x.tools.length?`<div class="aidid">${[...new Set(x.tools)].map(t=>`<span class="chip">${esc(AI_DID[t]||t.replace(/_/g,' '))}</span>`).join('')}</div>`:''}
           ${x.at?`<div class="aiwhen">${tm(x.at)}</div>`:''}</div></div>`).join('')
     : `<div class="aihello"><div class="aiav" style="margin:0 auto;width:40px;height:40px;font-size:13px">AI</div>
@@ -1926,7 +1942,12 @@ let markAllNotifsRead = () => { myNotifs().forEach(n => { n.read = true; }); };
 function openNotif(id){
   const n = myNotifs().find(x => x.id === id); if (!n) return;
   if (!n.read) markNotifRead(id);
-  n.read = true; S.open = null; S.view = 'chat'; S.channel = n.channel; render();
+  n.read = true; S.open = null;
+  if (n.kind === 'task_assigned') {                      // the task itself is what they want to see
+    if (T(n.task)) { S.view = 'tasks'; S.open = n.task; render(); return; }
+    S.view = 'tasks'; render(); return;
+  }
+  S.view = 'chat'; S.channel = n.channel; render();
   const el = document.querySelector(`#msgs [data-mid="${CSS.escape(String(n.msg))}"]`); if (el) { el.scrollIntoView({block:'center'}); el.classList.add('flash'); }
 }
 function notifsHTML(){
@@ -1936,7 +1957,9 @@ function notifsHTML(){
     : '<button class="btn sm" data-act="deskon" style="align-self:flex-start">Turn on desktop alerts</button>';
   return `<div class="shade" data-act="close"><div class="drawer"><div style="display:flex;justify-content:space-between;gap:12px"><h2>Notifications</h2><button class="btn sm" data-act="close">Close</button></div>
     <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">${unread?'<button class="btn sm" data-act="notifsread">Mark all as read</button>':''}${desk}</div>
-    <div class="list">${list.length ? list.map(n => `<button class="notif ${n.read?'':'unread'}" data-act="opennotif" data-id="${esc(String(n.id))}">${av(n.actor)}<span class="grow"><b>${esc(P(n.actor).name)}</b> mentioned you in <b>#${esc(chanName(n.channel))}</b><br><span class="muted">${esc(clip(n.excerpt, 140))}</span><br><span class="muted" style="font-size:11.5px">${esc(n.when || '')}</span></span></button>`).join('') : '<p class="muted" style="margin:0">No notifications yet. When someone mentions you with @ in chat, it shows here.</p>'}</div></div></div>`;
+    <div class="list">${list.length ? list.map(n => `<button class="notif ${n.read?'':'unread'}" data-act="opennotif" data-id="${esc(String(n.id))}">${av(n.actor)}<span class="grow">${n.kind==='task_assigned'
+      ? `<b>${esc(P(n.actor).name)}</b> put a task on your plate<br><span class="muted">${esc(clip(n.excerpt, 140))}</span>`
+      : `<b>${esc(P(n.actor).name)}</b> mentioned you in <b>#${esc(chanName(n.channel))}</b><br><span class="muted">${esc(clip(n.excerpt, 140))}</span>`}<br><span class="muted" style="font-size:11.5px">${esc(n.when || '')}</span></span></button>`).join('') : '<p class="muted" style="margin:0">No notifications yet. A mention in chat, or a task someone puts on your plate, shows here.</p>'}</div></div></div>`;
 }
 const BELL = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 8a6 6 0 1 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>';
 
@@ -2054,6 +2077,7 @@ function render(){ if(!navOk([S.view])) S.view='dashboard'; if(!visChannels().so
     if(i){ i.style.height='auto'; i.style.height=Math.min(i.scrollHeight,150)+'px';
            if(!S.ai.busy && !S.voice.listening){ i.focus(); i.setSelectionRange(i.value.length, i.value.length); } }
     voiceOnRender();
+    if (typeof loadChat === 'function') loadChat();
   } }
 
 /* ---------- Sign-in (session is remembered when storage is available) ---------- */
@@ -2119,7 +2143,7 @@ document.addEventListener('click', e=>{
   else if(a==='brief'){ refreshBriefing(); }
   else if(a==='addall'){ acceptBatch(); }
   else if(a==='aiask'){ askAI(id); }
-  else if(a==='ainew'){ hushVoice(); S.ai={conv:null, msgs:[], busy:false, draft:'', err:'', last:''}; render(); }
+  else if(a==='ainew'){ hushVoice(); S.ai={conv:null, msgs:[], busy:false, draft:'', err:'', last:'', step:'', loaded:true, toolsNow:[]}; render(); }
   else if(a==='aimic'){ toggleListening(); }
   else if(a==='aiedit'){ cancelSend(true); }
   else if(a==='aidrop'){ cancelSend(false); }
