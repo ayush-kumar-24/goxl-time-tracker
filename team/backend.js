@@ -395,6 +395,34 @@
     } catch (e) { if (!quiet) toast(say(e)); }
     S.briefBusy = false; render();
   };
+  // The uploaded plan: the sheet's rows go up, proposed tasks come back as cards.
+  // Nothing is created here — every one of them still waits for a click.
+  readPlan = async function () {
+    if (!S.plan.rows || !S.plan.rows.length) return;
+    S.plan.busy = true; S.plan.batch = ''; S.plan.unresolved = []; S.open = null; S.view = 'tasks'; render();
+    try {
+      const r = await callAssistant({ mode: 'plan', rows: S.plan.rows, sheet: S.plan.sheet });
+      S.plan.batch = r.batch || ''; S.plan.unresolved = r.unresolved || [];
+      await loadAll(); dirty = false;
+      const n = (r.suggestions || []).length;
+      toast(n ? n + ' task' + (n === 1 ? '' : 's') + ' read from your plan. Check them, then add.'
+              : 'Nothing in that sheet could be turned into a task.');
+    } catch (e) { toast(say(e)); S.plan.sheet = ''; }
+    S.plan.busy = false; S.plan.rows = null; render();
+  };
+
+  acceptPlan = function () {
+    const batch = S.plan.batch;
+    const open = S.suggestions.filter(x => x.status === 'open' && x.batch === batch && x.kind === 'task');
+    if (!batch || !open.length) return toast('Nothing left to add.');
+    return run(() => rpc('ai_accept_batch', { p_batch: batch }), rows => {
+      const made = (rows || []).filter(r => r.task).length, failed = (rows || []).filter(r => r.error);
+      return failed.length
+        ? made + ' added. ' + failed.length + ' could not be: ' + failed[0].error
+        : made + ' task' + (made === 1 ? '' : 's') + ' added from your plan.';
+    });
+  };
+
   // One call adds every open card of this morning's batch. Anything the database
   // refuses stays on the list with its reason, rather than stopping the rest.
   acceptBatch = function () {

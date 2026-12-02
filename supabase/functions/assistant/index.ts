@@ -721,6 +721,75 @@ async function briefing(ctx: Ctx) {
   return { briefing: brief, suggestions: saved };
 }
 
+const PLAN_PROMPT = `You are turning a plan somebody wrote in a spreadsheet into tasks in GoXL Team Hub.
+
+The sheet is theirs, not a form: a development plan, a division of work, a sprint sheet, a timeline. It may have a title row, merged headings, blank rows, notes, totals, several people in one cell, phases down the left, or dates across the top. Read it the way a person would and work out what the work actually is.
+
+You are given the sheet's rows, the real people and the real projects. Then:
+
+- One task per real piece of work. A heading like "Phase 2 — Payments" is not a task; the rows under it are.
+- Assign each task to a person by their id, matching the name in the sheet however it is written — first name, initials, a nickname. If a cell names several people, make one task each. If you cannot tell who it is for, leave it out and say so in unresolved.
+- Pick the project from the sheet if it names one, otherwise the one the work plainly belongs to. If the sheet names a project that does not exist, leave those rows out and say so.
+- Estimates are hours. If the sheet counts days, multiply by 8. If it gives a range, take the larger. If it gives nothing, judge from the work.
+- Dates become due dates in ISO form. A week ("W3") or a sprint without real dates is not a date: leave it empty.
+- Priority from the sheet's own words (P1, critical, must-have) if it has them, otherwise medium.
+- Do not propose a task that already exists in the open tasks you were shown.
+- Say in why which row or cell each task came from, in a few words.
+
+Answer only by calling give_plan. Write no text beside it. Everything you could not place goes in unresolved, with the reason — that list is how the person fixes the sheet.`;
+
+async function planFromSheet(ctx: Ctx, rows: unknown[][], sheetName: string) {
+  const [people, projects, tasks] = await Promise.all([
+    ctx.sb.from('profiles').select('id,full_name,job_title,role').eq('status', 'active').then(out),
+    ctx.sb.from('projects').select('id,name,description').then(out),
+    ctx.sb.from('tasks').select('title,assignee_id,project_id').neq('status', 'done').then(out)
+  ]);
+  // A sheet can be enormous; the model needs its shape, not every last row.
+  const trimmed = (rows || []).slice(0, 400).map(r => (r || []).slice(0, 25));
+
+  const tool = {
+    name: 'give_plan',
+    description: 'The tasks this sheet describes.',
+    input_schema: {
+      type: 'object',
+      properties: {
+        tasks: { type: 'array', maxItems: 60, items: { type: 'object', properties: {
+          for_user: { type: 'string', description: 'the person id' },
+          title: { type: 'string' }, why: { type: 'string', description: 'the row or cell it came from' },
+          project_id: { type: 'string' }, priority: { type: 'string', enum: ['urgent', 'high', 'medium', 'low'] },
+          est_hours: { type: 'number' }, due_date: { type: 'string', description: 'ISO date, or empty' }
+        }, required: ['for_user', 'title', 'why', 'project_id'] } },
+        unresolved: { type: 'array', maxItems: 20, items: { type: 'object', properties: {
+          row: { type: 'string', description: 'what the row said' }, reason: { type: 'string' }
+        }, required: ['row', 'reason'] } }
+      },
+      required: ['tasks']
+    }
+  };
+  const evidence = { sheet: sheetName, today: new Date().toISOString().slice(0, 10),
+                     people, projects, open_tasks: tasks, rows: trimmed };
+  const res = await callClaude({
+    system: [{ type: 'text', text: PLAN_PROMPT, cache_control: { type: 'ephemeral' } }],
+    tools: [tool], max_tokens: 4000,
+    messages: [{ role: 'user', content: [{ type: 'text', text: 'The sheet:\n' + JSON.stringify(evidence).slice(0, 120000) }] }]
+  }, ctx);
+
+  const call = (res.content || []).find((b: { type: string; name?: string }) => b.type === 'tool_use' && b.name === 'give_plan');
+  if (!call) throw new Error('The model answered in words instead of tasks. Try again.');
+  const g = (call.input || {}) as { tasks?: Array<Record<string, unknown>>; unresolved?: Array<Record<string, string>> };
+  const list = (g.tasks || []).slice(0, 60);
+  if (!list.length) return { batch: null, suggestions: [], unresolved: g.unresolved || [] };
+
+  const batch = crypto.randomUUID();
+  const today = new Date().toISOString().slice(0, 10);
+  const saved = out(await ctx.sb.from('ai_suggestions').insert(list.map(t => ({
+    user_id: ctx.uid, kind: 'task', for_user: String(t.for_user || ctx.uid), batch, for_day: today,
+    title: String(t.title || '').slice(0, 200), body: String(t.why || '').slice(0, 1000),
+    payload: { project_id: t.project_id, priority: t.priority || 'medium', est_hours: t.est_hours || 1, due_date: t.due_date || null, from_sheet: sheetName }
+  })).filter(r => r.title)).select('*'));
+  return { batch, suggestions: saved, unresolved: g.unresolved || [] };
+}
+
 /* ---------------------------------------------------------------- serve */
 // Projects on the newer key system have SUPABASE_PUBLISHABLE_KEYS (a JSON object of
 // named keys) instead of, or as well as, the legacy SUPABASE_ANON_KEY. Either is fine
@@ -763,6 +832,11 @@ Deno.serve(async (req) => {
   try {
     if (body.mode === 'insights') return json(await insights(ctx));
     if (body.mode === 'briefing') return json(await briefing(ctx));
+    if (body.mode === 'plan') {
+      const rows = body.rows as unknown[][];
+      if (!Array.isArray(rows) || !rows.length) return json({ error: 'That sheet had no rows in it.' }, 400);
+      return json(await planFromSheet(ctx, rows, String(body.sheet || 'sheet')));
+    }
     const message = String(body.message || '').trim();
     if (!message) return json({ error: 'Say something first.' }, 400);
     if (message.length > 4000) return json({ error: 'That message is too long. Break it up.' }, 400);

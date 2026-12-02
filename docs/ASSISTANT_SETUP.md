@@ -163,6 +163,29 @@ it comes back with nothing and says so.
 Once read, a document can be searched (`search_docs`) and opened in full by the assistant
 (`read_document`), and it feeds the morning briefing.
 
+## Your plan, as a sheet
+
+**Tasks → Upload task sheet** now has two ways in.
+
+The first takes **your own plan**: an Excel or CSV of a development plan, a division of
+work, a sprint sheet — whatever shape you wrote it in. Phases down the left, owners in a
+column, days instead of hours, blank rows, totals, two names in one cell: the assistant
+reads it the way a person would, matches the names against the real team and the real
+projects, and proposes one task per real piece of work, each saying which row it came
+from. Everything it could not place is listed with the reason, which is how you fix the
+sheet rather than guess.
+
+Nothing is created until you press **Add** on a card, or **Add all**. The same rules as
+the briefing apply: the database refuses an assignee who left the project or is no longer
+active, and a member cannot add tasks for other people.
+
+The second way in is the old one, unchanged: a CSV in our exact columns (`title, project,
+assignee, priority, estimate, due, depends_on`), imported without a model and without a
+review step. Use it when your sheet already has that shape.
+
+Excel is read in the browser by SheetJS (vendored, as pdf.js and mammoth already were).
+Only the first sheet and its first 400 rows are sent.
+
 ## The morning briefing
 
 For anyone whose role can create other people's tasks, the Overview has a **Morning

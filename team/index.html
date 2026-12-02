@@ -472,7 +472,8 @@ const S = {
   user:'viraj', view:'dashboard', channel:'general', open:null, reportTab:'weekly',
   fPerson:'all', fProject:'all', docSel:'d1', docQ:'', docProj:'all', docEdit:false, docReading:'',
   active:{}, seq:100, recurrences:[],
-  ai:{conv:null, msgs:[], busy:false, draft:'', err:'', last:'', step:'', loaded:false, toolsNow:[]}, suggestions:[], sugBusy:false, briefing:null, briefBusy:false,
+  ai:{conv:null, msgs:[], busy:false, draft:'', err:'', last:'', step:'', loaded:false, toolsNow:[]},
+  plan:{busy:false, batch:'', sheet:'', unresolved:[], rows:null}, suggestions:[], sugBusy:false, briefing:null, briefBusy:false,
   voice:{listening:false, heard:'', speak:false, hands:false, lang:'en-IN', err:'', speaking:false, pending:'', left:0, vad:''},
   tasks:[
     {id:'t1', title:'Finalize PID scoring schema',        project:'clarityos', who:'ayush',   est:6,  status:'done',  deps:[]},
@@ -769,11 +770,19 @@ function refreshBriefing(){
     S.briefBusy=false; toast('Demo briefing. The real one reads your documents.'); render();
   }, 800);
 }
+function acceptPlan(){
+  const open=S.suggestions.filter(x=>x.status==='open'&&x.batch===S.plan.batch&&x.kind==='task');
+  if(!open.length) return toast('Nothing left to add.');
+  open.forEach(x=>acceptSuggestion(x.id));
+  S.open=null;                         // adding many never opens the last one's drawer
+  toast(open.length+' task'+(open.length>1?'s':'')+' added from your plan.'); render();
+}
 function acceptBatch(){
   const open=S.suggestions.filter(x=>x.status==='open'&&x.kind==='task');
   if(!open.length) return toast('Nothing left to add.');
   open.forEach(x=>acceptSuggestion(x.id));
-  toast(open.length+' task'+(open.length>1?'s':'')+' added.');
+  S.open=null;
+  toast(open.length+' task'+(open.length>1?'s':'')+' added.'); render();
 }
 function acceptSuggestion(id){
   const x=S.suggestions.find(s=>s.id===id); if(!x) return;
@@ -924,7 +933,17 @@ function sheetHTML(){
     <button class="btn pri" data-act="sheetimport" ${ok?'':'disabled'} style="align-self:flex-start">Import ${ok} task${ok===1?'':'s'}</button>`; }
   return `<div class="shade" data-act="close"><div class="drawer" style="width:min(760px,100%)">
     <div style="display:flex;justify-content:space-between;gap:12px"><h2>Upload task sheet</h2><button class="btn sm" data-act="close">Close</button></div>
-    <p class="muted" style="margin:0">Upload a CSV exported from Excel or Google Sheets, or paste rows. Columns: <span class="mono">title, project, assignee, priority, estimate, due, depends_on</span>. Separate several dependencies with semicolons. You can only add tasks to projects you can access.</p>
+    <div class="card" style="padding:14px;margin-bottom:4px">
+      <h3 style="margin:0 0 4px;font-family:var(--display);font-size:13px">Your own plan, as you wrote it</h3>
+      <p class="muted" style="margin:0 0 10px">An Excel or CSV of your development plan or division of work — phases, owners, days, whatever shape it is in. The assistant reads it, works out the tasks and who each is for, and shows them for you to add.</p>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+        <label class="btn pri" for="planfile" style="cursor:pointer">${S.plan.busy?'Reading the sheet…':'Choose a plan (Excel or CSV)'}</label>
+        <input id="planfile" type="file" accept=".xlsx,.xls,.csv,.txt" hidden ${S.plan.busy?'disabled':''}>
+        ${S.plan.sheet&&!S.plan.busy?`<span class="chip good">${esc(S.plan.sheet)} read</span>`:''}
+      </div>
+    </div>
+    <h3 style="margin:10px 0 0;font-family:var(--display);font-size:13px">Or a sheet in our exact columns</h3>
+    <p class="muted" style="margin:0">A CSV with these columns: <span class="mono">title, project, assignee, priority, estimate, due, depends_on</span>. Separate several dependencies with semicolons. You can only add tasks to projects you can access.</p>
     <div style="display:flex;gap:8px;flex-wrap:wrap"><label class="btn" for="sheetfile" style="cursor:pointer">Choose CSV file</label><input id="sheetfile" type="file" accept=".csv,.txt" hidden><button class="btn" data-act="sheetexample">Use example</button><button class="btn" data-act="sheetcopy">Copy header row</button></div>
     <textarea id="sheetText" rows="7" aria-label="Task sheet rows" placeholder="${SHEET_HEAD}">${esc(S.sheetText)}</textarea>
     <button class="btn pri" data-act="sheetparse" style="align-self:flex-start">Check sheet</button>${prev}</div></div>`;
@@ -1303,12 +1322,31 @@ function briefingCard(){
   return `<div class="card" style="margin-bottom:16px">${head}
     ${b.summary?`<div class="brief">${fmtMsg(b.summary, [])}</div>`:''}
     ${(b.people||[]).length?`<h3 class="sech">Where everyone is</h3><div class="list">${(b.people||[]).filter(x=>P(x.user_id)).map(line).join('')}</div>`:''}
-    ${open.length?`<h3 class="sech">Proposed for today</h3><div class="list">${open.map(x=>`<div class="li sug task" style="align-items:flex-start">
-      ${av(x.forUser)}<div class="grow"><div><b>${esc(x.title)}</b> <span class="chip">${esc(P(x.forUser).name.split(' ')[0])}</span>${x.payload&&x.payload.priority?prioChip(x.payload.priority):''}${x.payload&&x.payload.project?projChip(x.payload.project):''}</div>
-      ${x.body?`<div class="muted" style="margin-top:4px">${esc(x.body)}</div>`:''}</div>
-      <button class="btn sm pri" data-act="sugyes" data-id="${x.id}">Add</button>
-      <button class="btn sm" data-act="sugno" data-id="${x.id}">Skip</button></div>`).join('')}</div>`
+    ${open.length?`<h3 class="sech">Proposed for today</h3>${proposedList(open)}`
     :'<p class="muted" style="margin:10px 0 0">Nothing to add today.</p>'}</div>`;
+}
+// One row per proposed task: who it is for, which project, and where it came from.
+function proposedList(open){
+  return `<div class="list">${open.map(x=>`<div class="li sug task" style="align-items:flex-start">
+    ${av(x.forUser)}<div class="grow"><div><b>${esc(x.title)}</b> <span class="chip">${esc(P(x.forUser).name.split(' ')[0])}</span>${x.payload&&x.payload.priority?prioChip(x.payload.priority):''}${x.payload&&(x.payload.project||x.payload.project_id)?projChip(x.payload.project||x.payload.project_id):''}${x.payload&&x.payload.est_hours?`<span class="chip">${x.payload.est_hours}h</span>`:''}${x.payload&&x.payload.due_date?`<span class="chip">Due ${esc(String(x.payload.due_date).slice(5))}</span>`:''}</div>
+    ${x.body?`<div class="muted" style="margin-top:4px">${esc(x.body)}</div>`:''}</div>
+    <button class="btn sm pri" data-act="sugyes" data-id="${x.id}">Add</button>
+    <button class="btn sm" data-act="sugno" data-id="${x.id}">Skip</button></div>`).join('')}</div>`;
+}
+/* What the assistant made of an uploaded plan. It sits on the task board, because
+   that is where the tasks are about to land. */
+function planCard(){
+  if(!S.plan.batch && !S.plan.busy) return '';
+  const open=S.suggestions.filter(x=>x.status==='open'&&x.batch===S.plan.batch&&x.forUser);
+  const head=`<div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap">
+    <h2 style="margin:0">From your plan${S.plan.sheet?` <small>${esc(S.plan.sheet)}</small>`:''}</h2>
+    <div style="display:flex;gap:8px">${open.length?`<button class="btn sm pri" data-act="planall">Add all ${open.length}</button>`:''}
+    ${open.length||S.plan.unresolved.length?'<button class="btn sm" data-act="plandone">Done</button>':''}</div></div>`;
+  if(S.plan.busy) return `<div class="card" style="margin-bottom:16px">${head}
+    <p class="muted" style="margin:8px 0 0">Reading the sheet and working out the tasks…</p></div>`;
+  return `<div class="card" style="margin-bottom:16px">${head}
+    ${open.length?proposedList(open):'<p class="muted" style="margin:10px 0 0">Nothing left to add from this sheet.</p>'}
+    ${S.plan.unresolved.length?`<h3 class="sech">Could not place these</h3><div class="list">${S.plan.unresolved.map(u=>`<div class="li"><div class="grow"><div>${esc(u.row)}</div><div class="muted">${esc(u.reason)}</div></div></div>`).join('')}</div>`:''}</div>`;
 }
 function suggestionsCard(){
   const open=S.suggestions.filter(s=>s.status==='open' && (!s.forUser || s.forUser===S.user));
@@ -1620,7 +1658,7 @@ views.tasks = () => {
     <span class="sp" style="display:flex;gap:8px;align-items:center">${can('addTask')?'':'<span class="muted">Your role cannot add tasks.</span>'}${can('uploadSheet')?'<button class="btn" data-act="sheet">Upload task sheet</button>':''}${can('addTask')?'<button class="btn pri" data-act="newtask">New task</button>':''}</span></div>
   <div class="whenbar" role="group" aria-label="Show tasks due">${WHEN_FILTERS.map(([k,l])=>`<button type="button" class="${k}" data-act="fwhen" data-id="${k}" aria-pressed="${S.fWhen===k}">${l}${k==='all'?'':`<b>${cnt(k)}</b>`}</button>`).join('')}
     <span class="today-lbl">Today is <b>${esc(dueName(today()))}</b></span></div>
-  ${repeatsCard()}
+  ${planCard()}${repeatsCard()}
   <div class="board">${cols.map(([name,f])=>{ const items=list.filter(f); return `<div class="col"><h3><span>${name}</span><span>${items.length}</span></h3>${colBody(items, name==='Done')}</div>`; }).join('')}</div>`;
 };
 // Repeating tasks the current filters would show. The task itself appears on the board on its day.
@@ -1766,6 +1804,28 @@ const sandboxed = html => `<iframe sandbox="" referrerpolicy="no-referrer" title
    Everything runs in this browser, from the file the person can already open:
    PDF through pdf.js, Word through mammoth, PowerPoint through JSZip, and plain
    text as it is. Anything else gives nothing back, which is not an error. */
+/* A spreadsheet as rows, whatever shape it is in. Excel through SheetJS, CSV
+   through the parser the strict import already uses. Only the first sheet, and
+   only its used range: a plan nobody wrote past column Z is not hiding there. */
+async function readSheetFile(file){
+  const ext = (extOf(file.name)||'').toLowerCase();
+  if(/^(csv|txt|tsv)$/.test(ext)){
+    const text = await file.text();
+    return { sheet: file.name, rows: parseCSV(text).filter(r => r.some(c => String(c||'').trim())) };
+  }
+  await loadScript('/team/vendor/xlsx-0.18.5.mini.min.js');
+  if(!window.XLSX) throw new Error('The spreadsheet reader could not be loaded.');
+  const wb = window.XLSX.read(await file.arrayBuffer(), { type:'array' });
+  const name = wb.SheetNames[0];
+  if(!name) throw new Error('That file has no sheets in it.');
+  const rows = window.XLSX.utils.sheet_to_json(wb.Sheets[name], { header:1, blankrows:false, defval:'' })
+    .map(r => r.map(c => c instanceof Date ? c.toISOString().slice(0,10) : String(c == null ? '' : c).trim()))
+    .filter(r => r.some(c => c));
+  return { sheet: wb.SheetNames.length > 1 ? name + ' (of ' + wb.SheetNames.length + ' sheets)' : name, rows };
+}
+// Demo mode: there is no assistant to read it, so say so rather than pretend.
+function readPlan(){ toast('Connect the workspace and the assistant reads your plan and proposes everyone\'s tasks.'); }
+
 const DOC_TEXT_CAP = 20000;
 const tidyText = t => String(t||'').replace(/\r\n?/g,'\n').replace(/[ \t]+/g,' ')
   .replace(/\n{3,}/g,'\n\n').trim().slice(0, DOC_TEXT_CAP);
@@ -2212,6 +2272,8 @@ document.addEventListener('click', e=>{
   else if(a==='insights'){ refreshInsights(); }
   else if(a==='brief'){ refreshBriefing(); }
   else if(a==='addall'){ acceptBatch(); }
+  else if(a==='planall'){ acceptPlan(); }
+  else if(a==='plandone'){ S.plan={busy:false, batch:'', sheet:'', unresolved:[], rows:null}; render(); }
   else if(a==='aiask'){ askAI(id); }
   else if(a==='ainew'){ hushVoice(); S.ai={conv:null, msgs:[], busy:false, draft:'', err:'', last:'', step:'', loaded:true, toolsNow:[]}; render(); }
   else if(a==='aimic'){ toggleListening(); }
@@ -2266,6 +2328,13 @@ document.addEventListener('change', e=>{
   if(id==='aiLang'){ S.voice.lang=e.target.value; saveVoicePrefs(); return; }
   if(id==='fPrio'){ S.fPrio=e.target.value; render(); return; }
   if(id==='sheetfile'){ const f=e.target.files[0]; if(!f) return; const r=new FileReader(); r.onload=()=>{ S.sheetText=String(r.result); S.sheetRows=checkSheet(S.sheetText); renderDrawer(); }; r.readAsText(f); return; }
+  if(id==='planfile'){ const f=e.target.files[0]; e.target.value=''; if(!f) return;
+    if(f.size > 8*1024*1024) return toast('That sheet is larger than 8 MB. Export just the plan.');
+    readSheetFile(f).then(({sheet, rows}) => {
+      if(!rows.length) return toast('That sheet had no rows in it.');
+      S.plan.rows=rows; S.plan.sheet=sheet; readPlan();
+    }).catch(err => toast(err && err.message ? err.message : 'That file could not be read.'));
+    return; }
   if(id==='who'){ S.user=e.target.value; try{localStorage.setItem('goxl_user',S.user);}catch(x){} render(); }
   else if(id==='fPerson'){ S.fPerson=e.target.value; render(); }
   else if(id==='fProject'){ S.fProject=e.target.value; render(); }
