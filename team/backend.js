@@ -411,6 +411,26 @@
     S.plan.busy = false; S.plan.rows = null; render();
   };
 
+  // A roadmap document: the assistant reads it and schedules the days it covers.
+  // Same cards, same single "Add all" — only the source is a document, not a sheet.
+  planFromDoc = async function (docId) {
+    const d = S.docs.find(x => x.id === docId);
+    if (!d) return;
+    if (!d.body) return toast('Press "Read for the assistant" first, so it can see what is in there.');
+    S.plan.busy = true; S.plan.batch = ''; S.plan.unresolved = []; S.plan.covers = '';
+    S.plan.sheet = d.name; S.plan.step = 'Reading ' + d.name + ' and planning the days it covers…';
+    S.open = null; S.view = 'tasks'; render();
+    try {
+      const r = await callAssistant({ mode: 'roadmap', doc_id: docId });
+      S.plan.batch = r.batch || ''; S.plan.unresolved = r.unresolved || []; S.plan.covers = r.covers || '';
+      await loadAll(); dirty = false;
+      const n = (r.suggestions || []).length;
+      toast(n ? n + ' task' + (n === 1 ? '' : 's') + ' planned' + (r.covers ? ' — ' + r.covers : '') + '. Check them, then add.'
+              : 'Nothing in that document could be turned into tasks.');
+    } catch (e) { toast(say(e)); S.plan.sheet = ''; }
+    S.plan.busy = false; S.plan.step = ''; render();
+  };
+
   acceptPlan = function () {
     const batch = S.plan.batch;
     const open = S.suggestions.filter(x => x.status === 'open' && x.batch === batch && x.kind === 'task');

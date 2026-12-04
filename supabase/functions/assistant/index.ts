@@ -721,6 +721,91 @@ async function briefing(ctx: Ctx) {
   return { briefing: brief, suggestions: saved };
 }
 
+const ROADMAP_PROMPT = `You are turning a roadmap into a schedule of real tasks in GoXL Team Hub, and handing each one to a real person on a real day.
+
+You are given the document's text, the team with their weekly capacity, the projects, the open tasks that already exist, and the hours each person has logged this week. Then:
+
+- **How long to plan for.** If the document says how long it covers — two weeks, a sprint, "by 20 December", a day-by-day timeline — plan exactly that, and say in days_covered what you used and where you read it. If it says nothing, plan the next working week. Never plan past 30 days.
+- **Order matters.** Work that something else waits on comes first. Put the earliest due dates on what unblocks the rest.
+- **Days are working days.** Skip Saturday and Sunday unless the document itself works weekends. The first day is tomorrow unless the document names its own start.
+- **Nobody is overloaded.** A person's weekly capacity is given in hours. Across the days you plan, keep each person's total under it, and keep one day's tasks for one person under about a fifth of their week. If the work does not fit, leave the overflow out and say so in unresolved rather than squeezing it in.
+- **Match the work to the person.** Use their job title and what they already have open. If the roadmap names someone, that wins.
+- **Do not repeat what exists.** Check the open tasks you were shown.
+- **Every task is a day's work or less.** Break a big item into the pieces someone can actually finish, each with its own day.
+- In why, say which line or section of the document it came from.
+
+Answer only by calling give_schedule. Write no text beside it. Anything you could not place — work with no owner, work that does not fit, a date that makes no sense — goes in unresolved with the reason.`;
+
+async function planFromRoadmap(ctx: Ctx, docId: string, askedDays: number | null) {
+  const today = new Date().toISOString().slice(0, 10);
+  const weekAgo = new Date(Date.now() - 7 * 864e5).toISOString().slice(0, 10);
+  const [doc, people, projects, tasks, entries] = await Promise.all([
+    ctx.sb.from('docs').select('id,name,description,project_id,preview_text,extracted_at').eq('id', docId).maybeSingle().then(out),
+    ctx.sb.from('profiles').select('id,full_name,job_title,role,weekly_capacity_hours').eq('status', 'active').then(out),
+    ctx.sb.from('projects').select('id,name,description').then(out),
+    ctx.sb.from('tasks').select('title,assignee_id,project_id,status,due_date,est_hours').neq('status', 'done').then(out),
+    ctx.sb.from('time_entries').select('user_id,started_at,ended_at').gte('started_at', weekAgo).then(out)
+  ]) as [Record<string, string> | null, Array<Record<string, unknown>>, unknown, unknown, Array<Record<string, string>>];
+  if (!doc) throw new Error('Document not found.');
+  const text = (doc.preview_text || '').trim();
+  if (!text) throw new Error('Nobody has read that document yet. Open it on the Docs screen and press "Read for the assistant" first.');
+
+  // Hours each person has already put in this week, so the plan adds to a real load.
+  const logged: Record<string, number> = {};
+  entries.forEach(e => {
+    if (!e.ended_at) return;
+    const m = Math.round((Date.parse(e.ended_at) - Date.parse(e.started_at)) / 60000);
+    logged[e.user_id] = (logged[e.user_id] || 0) + m;
+  });
+  const team = (people as Array<Record<string, unknown>>).map(p => ({
+    ...p, hours_logged_this_week: Math.round((logged[String(p.id)] || 0) / 6) / 10
+  }));
+
+  const tool = {
+    name: 'give_schedule',
+    description: 'The schedule this roadmap describes.',
+    input_schema: {
+      type: 'object',
+      properties: {
+        days_covered: { type: 'string', description: 'how long you planned for, and where the document said so' },
+        tasks: { type: 'array', maxItems: 80, items: { type: 'object', properties: {
+          for_user: { type: 'string', description: 'the person id' },
+          title: { type: 'string' }, why: { type: 'string', description: 'the line or section it came from' },
+          project_id: { type: 'string' }, priority: { type: 'string', enum: ['urgent', 'high', 'medium', 'low'] },
+          est_hours: { type: 'number' }, due_date: { type: 'string', description: 'ISO date, the day it should be done by' }
+        }, required: ['for_user', 'title', 'why', 'project_id', 'due_date'] } },
+        unresolved: { type: 'array', maxItems: 20, items: { type: 'object', properties: {
+          row: { type: 'string' }, reason: { type: 'string' }
+        }, required: ['row', 'reason'] } }
+      },
+      required: ['days_covered', 'tasks']
+    }
+  };
+  const evidence = { today, document: { name: doc.name, description: doc.description, text: text.slice(0, 18000) },
+                     days_requested: askedDays || null, team, projects, open_tasks: tasks };
+  const res = await callClaude({
+    system: [{ type: 'text', text: ROADMAP_PROMPT, cache_control: { type: 'ephemeral' } }],
+    tools: [tool], max_tokens: 6000,
+    messages: [{ role: 'user', content: [{ type: 'text', text: 'The roadmap and the team:\n' + JSON.stringify(evidence).slice(0, 120000) }] }]
+  }, ctx);
+
+  const call = (res.content || []).find((b: { type: string; name?: string }) => b.type === 'tool_use' && b.name === 'give_schedule');
+  if (!call) throw new Error('The model answered in words instead of a schedule. Try again.');
+  const g = (call.input || {}) as { days_covered?: string; tasks?: Array<Record<string, unknown>>; unresolved?: Array<Record<string, string>> };
+  const list = (g.tasks || []).slice(0, 80);
+  if (!list.length) return { batch: null, suggestions: [], unresolved: g.unresolved || [], covers: g.days_covered || '' };
+
+  const batch = crypto.randomUUID();
+  const rows = list.map(t => ({
+    user_id: ctx.uid, kind: 'task', for_user: String(t.for_user || ctx.uid), batch, for_day: today,
+    title: String(t.title || '').slice(0, 200), body: String(t.why || '').slice(0, 1000),
+    payload: { project_id: t.project_id, priority: t.priority || 'medium', est_hours: t.est_hours || 1,
+               due_date: t.due_date || null, from_doc: doc.name }
+  })).filter(r => r.title);
+  const saved = out(await ctx.sb.from('ai_suggestions').insert(rows).select('*'));
+  return { batch, suggestions: saved, unresolved: g.unresolved || [], covers: g.days_covered || '' };
+}
+
 const PLAN_PROMPT = `You are turning a plan somebody wrote in a spreadsheet into tasks in GoXL Team Hub.
 
 The sheet is theirs, not a form: a development plan, a division of work, a sprint sheet, a timeline. It may have a title row, merged headings, blank rows, notes, totals, several people in one cell, phases down the left, or dates across the top. Read it the way a person would and work out what the work actually is.
@@ -832,6 +917,12 @@ Deno.serve(async (req) => {
   try {
     if (body.mode === 'insights') return json(await insights(ctx));
     if (body.mode === 'briefing') return json(await briefing(ctx));
+    if (body.mode === 'roadmap') {
+      const docId = String(body.doc_id || '');
+      if (!docId) return json({ error: 'Which document?' }, 400);
+      const d = Number(body.days);
+      return json(await planFromRoadmap(ctx, docId, Number.isFinite(d) && d > 0 ? Math.min(d, 30) : null));
+    }
     if (body.mode === 'plan') {
       const rows = body.rows as unknown[][];
       if (!Array.isArray(rows) || !rows.length) return json({ error: 'That sheet had no rows in it.' }, 400);

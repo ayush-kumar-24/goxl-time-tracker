@@ -473,7 +473,7 @@ const S = {
   fPerson:'all', fProject:'all', docSel:'d1', docQ:'', docProj:'all', docEdit:false, docReading:'',
   active:{}, seq:100, recurrences:[],
   ai:{conv:null, msgs:[], busy:false, draft:'', err:'', last:'', step:'', loaded:false, toolsNow:[]},
-  plan:{busy:false, batch:'', sheet:'', unresolved:[], rows:null}, suggestions:[], sugBusy:false, briefing:null, briefBusy:false,
+  plan:{busy:false, batch:'', sheet:'', unresolved:[], rows:null, covers:'', step:''}, suggestions:[], sugBusy:false, briefing:null, briefBusy:false,
   voice:{listening:false, heard:'', speak:false, hands:false, lang:'en-IN', err:'', speaking:false, pending:'', left:0, vad:''},
   tasks:[
     {id:'t1', title:'Finalize PID scoring schema',        project:'clarityos', who:'ayush',   est:6,  status:'done',  deps:[]},
@@ -1343,10 +1343,24 @@ function planCard(){
     <div style="display:flex;gap:8px">${open.length?`<button class="btn sm pri" data-act="planall">Add all ${open.length}</button>`:''}
     ${open.length||S.plan.unresolved.length?'<button class="btn sm" data-act="plandone">Done</button>':''}</div></div>`;
   if(S.plan.busy) return `<div class="card" style="margin-bottom:16px">${head}
-    <p class="muted" style="margin:8px 0 0">Reading the sheet and working out the tasks…</p></div>`;
+    <p class="muted" style="margin:8px 0 0">${esc(S.plan.step||'Reading it and working out the tasks…')}</p></div>`;
+  // A schedule is read day by day; a sheet without dates stays one list.
+  const dated=open.filter(x=>x.payload&&x.payload.due_date), days=[...new Set(dated.map(x=>x.payload.due_date))].sort();
+  const body = days.length
+    ? days.map(d=>`<h3 class="sech">${esc(dayFull(d))}${(()=>{const h=dated.filter(x=>x.payload.due_date===d).reduce((a,x)=>a+(Number(x.payload.est_hours)||0),0);return h?` · ${h}h`:'';})()}</h3>${proposedList(dated.filter(x=>x.payload.due_date===d))}`).join('')
+      + (open.length>dated.length?`<h3 class="sech">No day given</h3>${proposedList(open.filter(x=>!(x.payload&&x.payload.due_date)))}`:'')
+    : (open.length?proposedList(open):'<p class="muted" style="margin:10px 0 0">Nothing left to add from this.</p>');
   return `<div class="card" style="margin-bottom:16px">${head}
-    ${open.length?proposedList(open):'<p class="muted" style="margin:10px 0 0">Nothing left to add from this sheet.</p>'}
+    ${S.plan.covers?`<p class="muted" style="margin:8px 0 0">${esc(S.plan.covers)}</p>`:''}
+    ${body}
     ${S.plan.unresolved.length?`<h3 class="sech">Could not place these</h3><div class="list">${S.plan.unresolved.map(u=>`<div class="li"><div class="grow"><div>${esc(u.row)}</div><div class="muted">${esc(u.reason)}</div></div></div>`).join('')}</div>`:''}</div>`;
+}
+// "Thu 11 Dec", with today and tomorrow named rather than dated.
+function dayFull(iso){
+  const d=new Date(iso+'T00:00:00'), t=new Date(); t.setHours(0,0,0,0);
+  const days=Math.round((d-t)/86400000);
+  const label=d.toLocaleDateString([], {weekday:'short', day:'numeric', month:'short'});
+  return days===0?'Today · '+label:days===1?'Tomorrow · '+label:label;
 }
 function suggestionsCard(){
   const open=S.suggestions.filter(s=>s.status==='open' && (!s.forUser || s.forUser===S.user));
@@ -1789,6 +1803,7 @@ function docPreview(){
     <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
       ${file?`<button class="btn sm" data-act="opendoc" data-id="${d.id}">Open file</button>`:''}
       ${file?`<button class="btn sm" data-act="readdoc" data-id="${d.id}" ${S.docReading===d.id?'disabled':''}>${S.docReading===d.id?'Reading…':(d.body?'Read again':'Read for the assistant')}</button>`:''}
+      ${d.body&&can('addTask')?`<button class="btn sm pri" data-act="plandoc" data-id="${d.id}" ${S.plan.busy?'disabled':''}>${S.plan.busy?'Planning…':'Plan the work from this'}</button>`:''}
       ${d.body?`<span class="chip good">${d.body.length.toLocaleString()} characters read</span>`:'<span class="chip">Not read yet</span>'}</div>
     <div class="docbody" id="docbody" data-id="${d.id}">${kd.k==='text'?docTextHTML(d):'<p class="muted">Loading preview…</p>'}</div></div>`;
 }
@@ -1824,6 +1839,8 @@ async function readSheetFile(file){
   return { sheet: wb.SheetNames.length > 1 ? name + ' (of ' + wb.SheetNames.length + ' sheets)' : name, rows };
 }
 // Demo mode: there is no assistant to read it, so say so rather than pretend.
+// Demo mode has no assistant to read a roadmap, so it says so rather than inventing a week.
+function planFromDoc(){ toast('Connect the workspace and the assistant reads this roadmap and schedules the whole team.'); }
 function readPlan(){ toast('Connect the workspace and the assistant reads your plan and proposes everyone\'s tasks.'); }
 
 const DOC_TEXT_CAP = 20000;
@@ -2273,7 +2290,8 @@ document.addEventListener('click', e=>{
   else if(a==='brief'){ refreshBriefing(); }
   else if(a==='addall'){ acceptBatch(); }
   else if(a==='planall'){ acceptPlan(); }
-  else if(a==='plandone'){ S.plan={busy:false, batch:'', sheet:'', unresolved:[], rows:null}; render(); }
+  else if(a==='plandone'){ S.plan={busy:false, batch:'', sheet:'', unresolved:[], rows:null, covers:'', step:''}; render(); }
+  else if(a==='plandoc'){ planFromDoc(id); }
   else if(a==='aiask'){ askAI(id); }
   else if(a==='ainew'){ hushVoice(); S.ai={conv:null, msgs:[], busy:false, draft:'', err:'', last:'', step:'', loaded:true, toolsNow:[]}; render(); }
   else if(a==='aimic'){ toggleListening(); }
