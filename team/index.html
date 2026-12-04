@@ -1655,7 +1655,7 @@ views.tasks = () => {
     <label class="muted">Person <select id="fPerson"><option value="all">Everyone</option>${members().map(m=>`<option value="${m.id}" ${S.fPerson===m.id?'selected':''}>${esc(m.name)}</option>`).join('')}</select></label>
     <label class="muted">Project <select id="fProject"><option value="all">All projects</option>${visProjects().map(p=>`<option value="${p.id}" ${S.fProject===p.id?'selected':''}>${esc(p.name)}</option>`).join('')}</select></label>
     <label class="muted">Priority <select id="fPrio"><option value="all">All priorities</option>${Object.entries(PRIO).map(([k,v])=>`<option value="${k}" ${S.fPrio===k?'selected':''}>${v.n}</option>`).join('')}</select></label>
-    <span class="sp" style="display:flex;gap:8px;align-items:center">${can('addTask')?'':'<span class="muted">Your role cannot add tasks.</span>'}${can('uploadSheet')?'<button class="btn" data-act="sheet">Upload task sheet</button>':''}${can('addTask')?'<button class="btn pri" data-act="newtask">New task</button>':''}</span></div>
+    <span class="sp" style="display:flex;gap:8px;align-items:center">${can('uploadSheet')?'<button class="btn" data-act="sheet">Upload task sheet</button>':''}<button class="btn pri" data-act="newtask">New task</button></span></div>
   <div class="whenbar" role="group" aria-label="Show tasks due">${WHEN_FILTERS.map(([k,l])=>`<button type="button" class="${k}" data-act="fwhen" data-id="${k}" aria-pressed="${S.fWhen===k}">${l}${k==='all'?'':`<b>${cnt(k)}</b>`}</button>`).join('')}
     <span class="today-lbl">Today is <b>${esc(dueName(today()))}</b></span></div>
   ${planCard()}${repeatsCard()}
@@ -2138,7 +2138,7 @@ function renderDrawer(){
     const list=S.tasks.filter(t=>t.who===S.user&&t.status!=='done').sort((a,b)=>(blocked(a)-blocked(b))||((pzOf(b)?1:0)-(pzOf(a)?1:0))||(PRIO[a.priority].o-PRIO[b.priority].o));
     o.innerHTML=`<div class="shade" data-act="close"><div class="drawer"><div style="display:flex;justify-content:space-between;gap:12px"><h2>Start a timer</h2><button class="btn sm" data-act="close">Close</button></div>
       <p class="muted" style="margin:0">${multiOk(S.user)?`Pick a task to add a timer. You can run up to ${maxRuns(S.user)} at once (${runs(S.user).length} running now); the others keep running.${runs(S.user).length?' Your team keeps seeing only your first timer; this one stays private until you mark it done.':''}`:'Pick the task you are working on. Your previous timer, if any, stops by itself.'}</p>
-      <div class="list">${list.map(t=>`<div class="li"><div class="grow"><div><b>${esc(t.title)}</b></div><div class="meta" style="margin-top:4px">${prioChip(t.priority)}${projChip(t.project)}${pzOf(t)?`<span class="chip">Paused ${esc(whenLbl(pzOf(t).at))}</span>`:''}<span>${blocked(t)?'Waiting on '+esc(openDeps(t)[0].title):h(taskMin(t.id))+' of '+t.est+'h'}</span></div></div>${blocked(t)?'<span class="chip bad">Blocked</span>':runOf(S.user,t.id)?'<span class="chip acc">Running</span>':`<button class="btn pri start" data-act="start" data-id="${t.id}">${pzOf(t)?'Resume':'Start'}</button>`}</div>`).join('')||`<p class="muted" style="margin:0">A timer runs on a task assigned to you, and you have none open. ${can('addTask')?(visProjects().length?'Create a task and assign it to yourself, then start it here.':'Create a project first, then add a task for yourself.'):'Ask your Project Manager or Lead to assign you a task.'}</p>${can('addTask')?`<div style="display:flex;gap:8px">${visProjects().length?'<button class="btn pri" data-act="newtask">New task</button>':(can('addProject')?'<button class="btn pri" data-act="gonewproject">Create a project</button>':'')}</div>`:''}`}</div>
+      <div class="list">${list.map(t=>`<div class="li"><div class="grow"><div><b>${esc(t.title)}</b></div><div class="meta" style="margin-top:4px">${prioChip(t.priority)}${projChip(t.project)}${pzOf(t)?`<span class="chip">Paused ${esc(whenLbl(pzOf(t).at))}</span>`:''}<span>${blocked(t)?'Waiting on '+esc(openDeps(t)[0].title):h(taskMin(t.id))+' of '+t.est+'h'}</span></div></div>${blocked(t)?'<span class="chip bad">Blocked</span>':runOf(S.user,t.id)?'<span class="chip acc">Running</span>':`<button class="btn pri start" data-act="start" data-id="${t.id}">${pzOf(t)?'Resume':'Start'}</button>`}</div>`).join('')||`<p class="muted" style="margin:0">A timer runs on a task assigned to you, and you have none open. ${visProjects().length?'Write down what you are about to do, then start it here.':(can('addProject')?'Create a project first, then add a task for yourself.':'You have no projects yet. Ask a Super Admin to give you access to one.')}</p><div style="display:flex;gap:8px">${visProjects().length?'<button class="btn pri" data-act="newtask">New task</button>':(can('addProject')?'<button class="btn pri" data-act="gonewproject">Create a project</button>':'')}</div>`}</div>
       <div class="sec"><h3>Without a task</h3>${pzGen.length?`<p class="muted" style="margin:0 0 8px">Paused earlier, carry on:</p><div class="list" style="margin-bottom:10px">${pzGen.map(x=>`<div class="li"><div class="grow"><div><b>${esc(x.note)}</b></div><div class="meta" style="margin-top:4px"><span class="mono">${h(x.min)} logged</span><span>Paused ${esc(whenLbl(x.at))}</span></div></div><button class="btn pri start" data-act="resume" data-id="${x.id}">Resume</button><button class="btn sm" data-act="finishwork" data-id="${x.id}">Finished</button></div>`).join('')}</div>`:''}<p class="muted" style="margin:0 0 8px">For meetings, support, learning or anything that is not a task. Say what you are doing.</p>
         <form id="genform" style="display:flex;gap:8px;flex-wrap:wrap"><input type="text" id="genNote" maxlength="200" placeholder="For example, Client call" aria-label="What are you working on?" style="flex:1;min-width:180px"><button class="btn pri start" type="submit">Start</button></form></div></div></div>`;
     return;
@@ -2162,13 +2162,13 @@ function renderDrawer(){
     o.innerHTML=`<div class="shade" data-act="close"><form class="drawer" id="newform"><h2>New task</h2>
       <label class="field">Title<input type="text" id="nt" required placeholder="What needs doing?"></label>
       <div class="row2"><label class="field">Project<select id="np">${visProjects().map(p=>`<option value="${p.id}">${esc(p.name)}</option>`).join('')}</select></label>
-      <label class="field">Assignee<select id="nw">${assignable((visProjects()[0]||{}).id).map(m=>`<option value="${m.id}" ${m.id===S.user?'selected':''}>${esc(m.name)}</option>`).join('')}</select></label></div>
+      <label class="field">Assignee<select id="nw" ${can('addTask')?'':'disabled title="Your role adds tasks for yourself"'}>${(can('addTask')?assignable((visProjects()[0]||{}).id):[P(S.user)]).map(m=>`<option value="${m.id}" ${m.id===S.user?'selected':''}>${esc(m.name)}</option>`).join('')}</select></label></div>
       <div class="row2"><label class="field">Estimate (hours)<input type="number" id="ne" min="0.5" step="0.5" value="4"></label>
       <label class="field">Priority<select id="npr">${Object.entries(PRIO).map(([k,v])=>`<option value="${k}" ${k==='medium'?'selected':''}>${v.n}</option>`).join('')}</select></label></div>
       <div class="row2"><label class="field">Due date (optional)<input type="date" id="nd"></label>
       <label class="field">Repeat<select id="nrep"><option value="">Does not repeat</option><option value="daily">Every day</option><option value="weekdays">Every weekday</option><option value="weekly">Weekly on ${DOW[new Date().getDay()]}</option></select></label></div>
       <div style="display:flex;gap:8px"><button class="btn pri" type="submit">Create task</button><button class="btn" type="button" data-act="close">Cancel</button></div>
-      <p class="muted">Add dependencies after creating the task. A repeating task is created fresh for you on each of its days.</p></form></div>`;
+      <p class="muted">${can('addTask')?'':'This task will be yours. '}Add dependencies after creating the task. A repeating task is created fresh for you on each of its days.</p></form></div>`;
     setTimeout(()=>{const x=$('#nt'); x&&x.focus();},0); return;
   }
   const t=T(S.open), dependents=S.tasks.filter(x=>x.deps.includes(t.id)), mine=!!runOf(S.user,t.id);
@@ -2233,7 +2233,7 @@ document.addEventListener('click', e=>{
     askAI('How is '+pr.name+' progressing? Give me the percent done, what is blocked or overdue, and the one thing I should push on.'); }
   else if(a==='fwhen'){ S.fWhen=id; render(); }
   else if(a==='open'){ S.open=id; renderDrawer(); }
-  else if(a==='newtask'){ if(!can('addTask')) return toast('Your role cannot add tasks.'); S.open='new'; renderDrawer(); }
+  else if(a==='newtask'){ S.open='new'; renderDrawer(); }
   else if(a==='newproject'){ if(!can('addProject')) return toast('Your role cannot create projects.'); S.open='newproject'; S.npFiles=[]; renderDrawer(); }
   else if(a==='gonewproject'){ if(!can('addProject')) return toast('Your role cannot create projects.'); S.view='projects'; S.open='newproject'; S.npFiles=[]; render(); }
   else if(a==='createproject'){ createProject(); }
@@ -2324,7 +2324,7 @@ document.addEventListener('change', e=>{
   if(id==='dueSel'){ setDue(S.open,e.target.value); return; }
   if(id==='titleIn'){ renameTask(S.open,e.target.value); return; }
   if(id==='estIn'){ setEst(S.open,e.target.value); return; }
-  if(id==='np'){ const s=$('#nw'); if(s) s.innerHTML=assignable(e.target.value).map(m=>`<option value="${m.id}">${esc(m.name)}</option>`).join(''); return; }
+  if(id==='np'){ if(!can('addTask')) return; const s=$('#nw'); if(s) s.innerHTML=assignable(e.target.value).map(m=>`<option value="${m.id}">${esc(m.name)}</option>`).join(''); return; }
   if(id==='aiLang'){ S.voice.lang=e.target.value; saveVoicePrefs(); return; }
   if(id==='fPrio'){ S.fPrio=e.target.value; render(); return; }
   if(id==='sheetfile'){ const f=e.target.files[0]; if(!f) return; const r=new FileReader(); r.onload=()=>{ S.sheetText=String(r.result); S.sheetRows=checkSheet(S.sheetText); renderDrawer(); }; r.readAsText(f); return; }
@@ -2373,8 +2373,7 @@ document.addEventListener('submit', e=>{
     logTime($('#ltTask').value, $('#ltNote').value, new Date(day+'T'+at).getTime(), $('#ltMin').value); return; }
   if(e.target.id==='newform'){ e.preventDefault();
     const title=$('#nt').value.trim(); if(!title) return;
-    if(!can('addTask')) return toast('Your role cannot add tasks.');
-    const f={title,project:$('#np').value,who:$('#nw').value,est:parseFloat($('#ne').value)||4,priority:$('#npr').value,due:$('#nd').value};
+    const f={title,project:$('#np').value,who:can('addTask')?$('#nw').value:S.user,est:parseFloat($('#ne').value)||4,priority:$('#npr').value,due:$('#nd').value};
     const rep=($('#nrep')||{}).value;
     S.open=null; renderDrawer();
     if(rep) createRecurrence(Object.assign({}, f, {pattern:rep})); else createTask(f); }
