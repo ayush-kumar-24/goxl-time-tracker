@@ -71,6 +71,11 @@ fresh goxl_test_tasknotif; migrate goxl_test_tasknotif
 python3 tests/run_tasknotif_tests.py "$(dsn goxl_test_tasknotif)" || rc=1
 dropdb --if-exists goxl_test_tasknotif
 
+echo; echo "== Everyone adds their own work =="
+fresh goxl_test_own; migrate goxl_test_own
+python3 tests/run_owntasks_tests.py "$(dsn goxl_test_own)" || rc=1
+dropdb --if-exists goxl_test_own
+
 echo; echo "== Document details =="
 fresh goxl_test_docs; migrate goxl_test_docs
 python3 tests/run_docs_tests.py "$(dsn goxl_test_docs)" || rc=1
