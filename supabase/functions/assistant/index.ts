@@ -142,6 +142,31 @@ const TOOLS: Tool[] = [
   },
 
   {
+    name: 'read_chat',
+    description: 'Team chat messages the user can see, oldest first, with who wrote them and in which channel. Channels are "general" or a project. Use it for "what did people say about X", reasons, decisions and how projects relate. Filter by project, by words, or by date; leave everything out to read the latest across all channels. Quote who said what.',
+    input_schema: obj({
+      project_id: str('only this project channel; "general" for the team channel'),
+      query: str('only messages containing these words'),
+      since: str('ISO date, inclusive'), limit: { type: 'integer', description: 'default 150, at most 400' }
+    }),
+    run: async (a, c) => {
+      let q = c.sb.from('messages').select('channel,user_id,body,created_at')
+        .order('created_at', { ascending: false }).limit(Math.min(Number(a.limit) || 150, 400));
+      if (a.project_id) q = q.eq('channel', String(a.project_id));
+      if (a.query) q = q.ilike('body', `%${String(a.query).replace(/[%_]/g, '')}%`);
+      if (a.since) q = q.gte('created_at', String(a.since));
+      const [rows, people, projects] = await Promise.all([
+        q.then(out), c.sb.from('profiles').select('id,full_name').then(out), c.sb.from('projects').select('id,name').then(out)
+      ]) as Array<Array<Record<string, string>>>;
+      const who = new Map(people.map(p => [p.id, p.full_name]));
+      const proj = new Map(projects.map(p => [p.id, p.name]));
+      return rows.reverse().map(m => ({
+        channel: m.channel === 'general' ? 'General' : (proj.get(m.channel) || 'a project'),
+        from: who.get(m.user_id) || 'someone', at: m.created_at, text: m.body.slice(0, 1500)
+      }));
+    }
+  },
+  {
     name: 'get_project_overview',
     description: 'One project at a glance: its lead, how many tasks are done, in progress, waiting and blocked, the hours logged against the estimates, and who is on it. Use it for "how is X going".',
     input_schema: obj({ project_id: str('the project') }, ['project_id']),
@@ -349,6 +374,7 @@ How the platform works:
 - Time is tracked with a timer on a task, or on general work with a short note. Time that was never timed can be recorded afterwards with log_time.
 - A task can wait on other tasks (dependencies). A blocked task cannot be started until what it waits on is done.
 - A repeating task is a rule, not a copy: it creates that day's task by itself.
+- Team chat has a General channel and one channel per project. read_chat reads what people wrote there, so you can answer from discussions, reasons and decisions, and connect them across projects.
 - Documents hold the plans: roadmaps, specs, briefs. Their text is only available once someone has pressed "Read for the assistant" on the Docs screen, so if a document you need comes back unread, say which one and ask them to read it.
 - Daily logs are what each person writes at the end of the day: what they did, what blocked them, what is next. draft_daily_log builds one from the time they actually tracked; show them the draft and let them correct it before you submit it.
 - The log's categories are: Client Diagnostics, Client Delivery / Ops, Product — ClarityOS, Product — GoXL Ally, Product — BROKK-N, Engineering / Dev, Design, Research & QA, Content & Marketing, Sales & BD, Admin & Finance, Founder Support.
