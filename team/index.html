@@ -651,7 +651,15 @@ function toast(msg){ const el=$('#toast'); el.innerHTML = `<div class="toast" ro
 const MON = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
 const dMon = ms => { const d=new Date(ms); return d.getDate()+' '+MON[d.getMonth()]; };
 const weekOf = () => dMon(WEEK0);
-const weekRange = () => new Date(WEEK0).getMonth()===new Date(WEEK0+4*DAY).getMonth() ? new Date(WEEK0).getDate()+' to '+dMon(WEEK0+4*DAY) : dMon(WEEK0)+' to '+dMon(WEEK0+4*DAY);
+const weekRange = () => { const last=WEEK0+weekDays()[weekDays().length-1]*DAY;
+  return new Date(WEEK0).getMonth()===new Date(last).getMonth() ? new Date(WEEK0).getDate()+' to '+dMon(last) : dMon(WEEK0)+' to '+dMon(last); };
+// Mon to Fri always, and a weekend day whenever it holds work or is today.
+// Without this a Saturday's hours would simply not appear anywhere.
+function weekDays(){
+  const days=[0,1,2,3,4], E=weekEntries(), now=Math.floor((Date.now()-WEEK0)/DAY);
+  [5,6].forEach(i=>{ if(i===now || E.some(e=>Math.floor((e.start-WEEK0)/DAY)===i)) days.push(i); });
+  return days;
+}
 const weekEntries = () => LIVE ? allEntries().filter(e => e.start>=WEEK0 && e.start<WEEK0+7*DAY) : allEntries();
 const dayLbl = ms => LIVE ? new Date(ms).toLocaleDateString([], {weekday:'short',day:'numeric',month:'short'}) : dayName(Math.min(6,Math.max(0,Math.floor((ms-WEEK0)/DAY))));
 // Who a task in this project can be assigned to. LIVE: active people who can see the project (the database enforces the same rule).
@@ -1740,8 +1748,8 @@ views.time = () => {
       ${todays.map(e=>`<tr><td>${dayLbl(e.start)}</td><td>${esc(entryTitle(e))}${e.task?'':' <span class="chip">No task</span>'}${e.manual?' <span class="chip">Added by hand</span>':''}</td><td>${tm(e.start)}</td><td>${e.live?'<span class="chip acc">running</span>':tm(e.end)}</td><td class="r">${h(emin(e))}</td><td class="r">${e.live?'':`<button class="btn sm danger" data-act="delentry" data-id="${e.id}" aria-label="Remove this entry">Remove</button>`}</td></tr>`).join('')}</tbody></table></div></div>`
       + logTimeCard(me);
   } else mine=`<div class="card"><h2>Founder view</h2><p class="muted">Time tracking belongs to team members. ${LIVE?'Read the team timesheet below.':'Use "Viewing as" in the top bar to try a timer, or read the team timesheet below.'}</p></div>`;
-  return mine + `<div class="card" style="margin-top:16px"><h2>Team timesheet <small>hours per day, week of ${weekOf()}</small></h2><div class="tablewrap"><table><thead><tr><th>Member</th>${[0,1,2,3,4].map(i=>`<th class="r">${dayName(i)}</th>`).join('')}<th class="r">Total</th></tr></thead><tbody>
-    ${members().map(m=>{ const row=[0,1,2,3,4].map(i=>sumMin(E.filter(e=>e.person===m.id&&Math.floor((e.start-WEEK0)/DAY)===i))); return `<tr><td>${esc(m.name)}</td>${row.map(v=>`<td class="r">${v?h(v):'–'}</td>`).join('')}<td class="r"><b>${h(row.reduce((a,b)=>a+b,0))}</b></td></tr>`; }).join('')}</tbody></table></div></div>`;
+  return mine + `<div class="card" style="margin-top:16px"><h2>Team timesheet <small>hours per day, week of ${weekOf()}</small></h2><div class="tablewrap"><table><thead><tr><th>Member</th>${weekDays().map(i=>`<th class="r">${dayName(i)}</th>`).join('')}<th class="r">Total</th></tr></thead><tbody>
+    ${members().map(m=>{ const row=weekDays().map(i=>sumMin(E.filter(e=>e.person===m.id&&Math.floor((e.start-WEEK0)/DAY)===i))); return `<tr><td>${esc(m.name)}</td>${row.map(v=>`<td class="r">${v?h(v):'–'}</td>`).join('')}<td class="r"><b>${h(row.reduce((a,b)=>a+b,0))}</b></td></tr>`; }).join('')}</tbody></table></div></div>`;
 };
 
 // Time that was worked but never timed: pick the task (or describe it), the day, when it started and how long.
@@ -1929,7 +1937,7 @@ views.docs = () => { const inProj=S.docProj!=='all'&&visIds().includes(S.docProj
 
 function weekStats(){
   const E=weekEntries();
-  const perDay=[0,1,2,3,4].map(i=>projects.map(p=>E.filter(e=>Math.floor((e.start-WEEK0)/DAY)===i&&TP(e.task)===p.id).reduce((a,e)=>a+emin(e),0)));
+  const perDay=weekDays().map(i=>projects.map(p=>E.filter(e=>Math.floor((e.start-WEEK0)/DAY)===i&&TP(e.task)===p.id).reduce((a,e)=>a+emin(e),0)));
   return {E, perDay, total:teamMin(E)};
 }
 function reportText(){
@@ -1962,9 +1970,9 @@ views.reports = () => {
     <div class="card kpi"><b>${S.tasks.filter(t=>t.status==='doing').length}</b><span>In progress</span></div>
     <div class="card kpi ${S.tasks.some(blocked)?'bad':''}"><b>${S.tasks.filter(blocked).length}</b><span>Blocked</span></div></div>
   <div class="grid g2" style="margin-top:16px">
-    <div class="card"><h2>Hours per day by project <small>Mon to Fri, ${weekRange()}</small></h2>
+    <div class="card"><h2>Hours per day by project <small>${dayName(0)} to ${dayName(weekDays()[weekDays().length-1])}, ${weekRange()}</small></h2>
       <div class="chart">${perDay.map(d=>{ const tot=d.reduce((a,b)=>a+b,0)/60; return `<div class="d"><span class="v">${tot?tot.toFixed(1):''}</span><div class="stack" style="height:${tot/max*150}px">${d.map((v,i)=>`<span style="height:${tot?v/60/tot*100:0}%;background:${projects[i].c}" title="${esc(projects[i].name)} ${h(v)}"></span>`).join('')}</div></div>`; }).join('')}</div>
-      <div class="xl">${[0,1,2,3,4].map(i=>`<span>${dayName(i)}</span>`).join('')}</div>
+      <div class="xl">${weekDays().map(i=>`<span>${dayName(i)}</span>`).join('')}</div>
       <div class="legend">${projects.map(p=>`<span><i class="dot" style="display:inline-block;background:${p.c};margin-right:6px"></i>${esc(p.name)}</span>`).join('')}</div></div>
     <div class="card"><h2>Hours by member</h2><div class="list">${members().map(m=>{ const min=personMin(E,m.id); return `<div class="li">${av(m.id)}<div class="grow"><div style="display:flex;justify-content:space-between"><span>${esc(m.name)}</span><span class="mono">${h(min)}</span></div><div class="bar" style="margin-top:5px"><span style="width:${Math.min(100,min/60/m.cap*100)}%;background:${m.c}"></span></div></div></div>`; }).join('')}</div></div>
   </div>
