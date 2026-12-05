@@ -121,7 +121,7 @@ const TOOLS: Tool[] = [
     run: async (a, c) => {
       const d = out(await c.sb.from('docs').select('id,name,description,project_id,preview_text,extracted_at,created_at').eq('id', a.doc_id).maybeSingle()) as Record<string, string> | null;
       if (!d) throw new Error('Document not found.');
-      return { ...d, preview_text: (d.preview_text || '').slice(0, 12000),
+      return { ...d, preview_text: (d.preview_text || '').slice(0, 40000),
                read: !!(d.preview_text || '').trim() };
     }
   },
@@ -141,6 +141,49 @@ const TOOLS: Tool[] = [
     run: async (_a, c) => out(await c.sb.from('task_recurrences').select('id,title,project_id,assignee_id,pattern,days_of_week,active,last_run_on'))
   },
 
+  {
+    name: 'get_team_load',
+    description: 'Everyone active on the team, for deciding who should do what: job title, role, weekly capacity, the projects they have access to, and how much open work they already hold (task count and estimated hours). Call it before allotting work from a roadmap.',
+    input_schema: obj({}),
+    run: async (_a, c) => {
+      const [people, access, open] = await Promise.all([
+        c.sb.from('profiles').select('id,full_name,job_title,role,weekly_capacity_hours').eq('status', 'active').then(out),
+        c.sb.from('project_access').select('project_id,user_id').then(out),
+        c.sb.from('tasks').select('assignee_id,est_hours').neq('status', 'done').then(out)
+      ]) as Array<Array<Record<string, string>>>;
+      return people.map(p => {
+        const mine = open.filter(t => t.assignee_id === p.id);
+        return { ...p, project_ids: access.filter(a => a.user_id === p.id).map(a => a.project_id),
+                 open_tasks: mine.length,
+                 open_hours: Math.round(mine.reduce((s, t) => s + Number(t.est_hours || 0), 0) * 10) / 10 };
+      });
+    }
+  },
+  {
+    name: 'read_chat',
+    description: 'Team chat messages the user can see, oldest first, with who wrote them and in which channel. Channels are "general" or a project. Use it for "what did people say about X", reasons, decisions and how projects relate. Filter by project, by words, or by date; leave everything out to read the latest across all channels. Quote who said what.',
+    input_schema: obj({
+      project_id: str('only this project channel; "general" for the team channel'),
+      query: str('only messages containing these words'),
+      since: str('ISO date, inclusive'), limit: { type: 'integer', description: 'default 150, at most 400' }
+    }),
+    run: async (a, c) => {
+      let q = c.sb.from('messages').select('channel,user_id,body,created_at')
+        .order('created_at', { ascending: false }).limit(Math.min(Number(a.limit) || 150, 400));
+      if (a.project_id) q = q.eq('channel', String(a.project_id));
+      if (a.query) q = q.ilike('body', `%${String(a.query).replace(/[%_]/g, '')}%`);
+      if (a.since) q = q.gte('created_at', String(a.since));
+      const [rows, people, projects] = await Promise.all([
+        q.then(out), c.sb.from('profiles').select('id,full_name').then(out), c.sb.from('projects').select('id,name').then(out)
+      ]) as Array<Array<Record<string, string>>>;
+      const who = new Map(people.map(p => [p.id, p.full_name]));
+      const proj = new Map(projects.map(p => [p.id, p.name]));
+      return rows.reverse().map(m => ({
+        channel: m.channel === 'general' ? 'General' : (proj.get(m.channel) || 'a project'),
+        from: who.get(m.user_id) || 'someone', at: m.created_at, text: m.body.slice(0, 1500)
+      }));
+    }
+  },
   {
     name: 'get_project_overview',
     description: 'One project at a glance: its lead, how many tasks are done, in progress, waiting and blocked, the hours logged against the estimates, and who is on it. Use it for "how is X going".',
@@ -243,6 +286,29 @@ const TOOLS: Tool[] = [
       assignee_id: a.assignee_id === 'me' || !a.assignee_id ? c.uid : a.assignee_id,
       priority: a.priority || 'medium', est_hours: a.est_hours || 1, due_date: a.due_date || null, created_by: c.uid
     }).select('id,title').single())
+  },
+  {
+    name: 'create_tasks', write: true,
+    description: 'Create many tasks at once, each with its own assignee: use it to allot a roadmap or plan to the team after the user has agreed to the split. Each task is created on its own; the result says which were made and which the database refused and why.',
+    input_schema: { type: 'object', required: ['tasks'], properties: { tasks: { type: 'array', maxItems: 80, items: obj({
+      project_id: str('the project'), title: str('short title'), description: str('details, and where in the roadmap it came from'),
+      assignee_id: str('"me" or a person id'), priority: str('urgent, high, medium or low'),
+      est_hours: { type: 'number' }, due_date: str('ISO date, or empty')
+    }, ['project_id', 'title', 'assignee_id']) } } },
+    run: async (a, c) => {
+      const list = (a.tasks as unknown as Array<Record<string, string | number>>) || [];
+      const made: unknown[] = [], refused: unknown[] = [];
+      for (const t of list.slice(0, 80)) {
+        const r = await c.sb.from('tasks').insert({
+          project_id: t.project_id, title: String(t.title || '').slice(0, 200), description: String(t.description || ''),
+          assignee_id: t.assignee_id === 'me' || !t.assignee_id ? c.uid : t.assignee_id,
+          priority: t.priority || 'medium', est_hours: Number(t.est_hours) || 1, due_date: t.due_date || null, created_by: c.uid
+        }).select('id,title,assignee_id').single();
+        if (r.error) refused.push({ title: t.title, assignee_id: t.assignee_id, reason: r.error.message });
+        else made.push(r.data);
+      }
+      return { created: made.length, made, refused };
+    }
   },
   {
     name: 'update_task', write: true,
@@ -349,6 +415,8 @@ How the platform works:
 - Time is tracked with a timer on a task, or on general work with a short note. Time that was never timed can be recorded afterwards with log_time.
 - A task can wait on other tasks (dependencies). A blocked task cannot be started until what it waits on is done.
 - A repeating task is a rule, not a copy: it creates that day's task by itself.
+- Team chat has a General channel and one channel per project. read_chat reads what people wrote there, so you can answer from discussions, reasons and decisions, and connect them across projects.
+- Roadmap to tasks: when they give you a roadmap or plan (pasted in the message, or a document you find with search_docs and read_document) and ask you to allot it, (1) break it into concrete tasks of a few hours to a few days each; (2) call get_team_load and give each task to the best person: someone whose job title fits the work, who has access to that project, and who has room in their capacity, spreading the load fairly; an owner the roadmap names wins; (3) show the split once, grouped by person: task, project, hours, due date, with one short reason per person, plus anything you could not place; (4) ask "Add these?". When they agree, call create_tasks once with all of them, then report how many were created and list anything refused with the database's reason. Do not use create_task one by one for a roadmap, and do not skip the preview: these tasks land on other people.
 - Documents hold the plans: roadmaps, specs, briefs. Their text is only available once someone has pressed "Read for the assistant" on the Docs screen, so if a document you need comes back unread, say which one and ask them to read it.
 - Daily logs are what each person writes at the end of the day: what they did, what blocked them, what is next. draft_daily_log builds one from the time they actually tracked; show them the draft and let them correct it before you submit it.
 - The log's categories are: Client Diagnostics, Client Delivery / Ops, Product — ClarityOS, Product — GoXL Ally, Product — BROKK-N, Engineering / Dev, Design, Research & QA, Content & Marketing, Sales & BD, Admin & Finance, Founder Support.
@@ -409,7 +477,7 @@ async function callClaude(body: Record<string, unknown>, ctx: Ctx) {
   const r = await fetch('https://api.anthropic.com/v1/messages', {
     method: 'POST',
     headers: { 'content-type': 'application/json', 'x-api-key': API_KEY, 'anthropic-version': '2023-06-01' },
-    body: JSON.stringify({ model: MODEL, max_tokens: 2000, ...body })
+    body: JSON.stringify({ model: MODEL, max_tokens: 8000, ...body })
   });
   const data = await r.json();
   if (!r.ok) throw new Error(data?.error?.message || `The model service returned ${r.status}.`);
@@ -498,7 +566,7 @@ async function chatStream(ctx: Ctx, conversationId: string | null, message: stri
             try {
               if (!tool) throw new Error('That tool is not available to you.');
               const value = await tool.run((call.input || {}) as Record<string, string>, ctx);
-              results.push({ type: 'tool_result', tool_use_id: call.id, content: JSON.stringify(value).slice(0, 20000) });
+              results.push({ type: 'tool_result', tool_use_id: call.id, content: JSON.stringify(value).slice(0, 60000) });
             } catch (e) {
               results.push({ type: 'tool_result', tool_use_id: call.id, is_error: true, content: String((e as Error).message || e) });
             }
@@ -557,7 +625,7 @@ async function chat(ctx: Ctx, conversationId: string | null, message: string, al
       try {
         if (!tool) throw new Error('That tool is not available to you.');
         const value = await tool.run(call.input || {}, ctx);
-        results.push({ type: 'tool_result', tool_use_id: call.id, content: JSON.stringify(value).slice(0, 20000) });
+        results.push({ type: 'tool_result', tool_use_id: call.id, content: JSON.stringify(value).slice(0, 60000) });
       } catch (e) {
         // The database's own refusal goes back to the model, which explains it in plain words.
         results.push({ type: 'tool_result', tool_use_id: call.id, is_error: true, content: String((e as Error).message || e) });
@@ -839,7 +907,7 @@ Deno.serve(async (req) => {
     }
     const message = String(body.message || '').trim();
     if (!message) return json({ error: 'Say something first.' }, 400);
-    if (message.length > 4000) return json({ error: 'That message is too long. Break it up.' }, 400);
+    if (message.length > 30000) return json({ error: 'That message is too long. Break it up.' }, 400);
     if (body.stream === true) return await chatStream(ctx, (body.conversation_id as string) || null, message, body.read_only !== true);
     return json(await chat(ctx, (body.conversation_id as string) || null, message, body.read_only !== true));
   } catch (e) {
