@@ -148,6 +148,23 @@ waits for the whole answer.
 The thread is kept. Opening the Assistant again brings back the last conversation;
 **New chat** starts a fresh one.
 
+## Handing it a file in the chat
+
+The paperclip beside the microphone takes one file — a PDF, a Word or
+PowerPoint file, a sheet, a text file — and the text comes out of it **in your
+browser**, with the same reader the Docs screen uses. Nothing is uploaded, and
+nothing is stored: the text travels with that one message, and the attachment is
+let go as soon as it is sent.
+
+Use it for something you do not want to keep: a PDF somebody emailed you, a
+sheet you are about to throw away, a page you want read once. For a roadmap or
+a spec the team will come back to, put it in **Docs** instead — then it has a
+home, everyone can read it, and the assistant can find it by itself.
+
+Up to 20,000 characters of the file are sent. A scanned PDF is pictures of
+words, not words, so nothing comes out of it; the page says so rather than
+sending an empty file.
+
 ## Documents it can read
 
 A roadmap in a PDF is useless to the assistant until somebody has read it. On the **Docs**
@@ -185,6 +202,35 @@ review step. Use it when your sheet already has that shape.
 
 Excel is read in the browser by SheetJS (vendored, as pdf.js and mammoth already were).
 Only the first sheet and its first 400 rows are sent.
+
+## A roadmap, turned into everybody's week
+
+A plan does not always arrive as a sheet. Upload the roadmap you already wrote — a PDF, a
+Word file, a note — to **Docs**, press **Read for the assistant** so its text is stored,
+and a second button appears: **Plan the work from this**.
+
+That reads the document and schedules the team day by day. It is given each person's job
+title and `weekly_capacity_hours`, the hours they have already logged this week, the live
+projects and every task still open, and it is told to:
+
+- **Use the length the document itself states.** Two weeks, a sprint, "by 20 December", a
+  day-by-day timeline: it plans exactly that and says in the card where it read it. If the
+  document says nothing, it plans the next working week. Never more than 30 days.
+- Put unblocking work first, so nobody waits on a task scheduled for Thursday.
+- Use working days only, starting tomorrow unless the document names a start.
+- Keep one person's day under about a fifth of their week, and put the overflow in
+  **Could not place these** rather than squeezing it in.
+- Match work to the job title, unless the roadmap names somebody.
+- Skip anything already open, and keep every task to a day's work or less.
+- Say in each card which line of the document it came from.
+
+The cards arrive grouped by day, with that day's hours in the heading, so you can see the
+shape of the week before you commit to it. **Add all** creates the lot in one call; a row
+the database refuses stays on the list with its reason. Only somebody with `addTask` sees
+the button, because it is proposing work for other people.
+
+The button is deliberately not on an unread document: it refuses rather than invent a week
+from a filename.
 
 ## The morning briefing
 

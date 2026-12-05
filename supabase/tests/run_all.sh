@@ -86,6 +86,11 @@ fresh goxl_test_mentions; migrate goxl_test_mentions
 python3 tests/run_mentions_tests.py "$(dsn goxl_test_mentions)" || rc=1
 dropdb --if-exists goxl_test_mentions
 
+echo; echo "== Files in chat =="
+fresh goxl_test_chatfiles; migrate goxl_test_chatfiles
+python3 tests/run_chatfiles_tests.py "$(dsn goxl_test_chatfiles)" || rc=1
+dropdb --if-exists goxl_test_chatfiles
+
 echo; echo "== Editing and deleting messages, presence =="
 fresh goxl_test_chatedit; migrate goxl_test_chatedit
 python3 tests/run_chat_edit_tests.py "$(dsn goxl_test_chatedit)" || rc=1

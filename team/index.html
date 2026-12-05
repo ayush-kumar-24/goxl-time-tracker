@@ -175,6 +175,12 @@ td.wrapc{white-space:normal;min-width:160px;max-width:240px}
 .msg{display:flex;gap:10px}
 .msg .t{font-size:11px;color:var(--muted);margin-left:6px;font-weight:400;font-family:var(--mono)}
 .msg p{margin:2px 0 0;max-width:70ch;overflow-wrap:anywhere}
+.mfile{display:flex;align-items:center;gap:10px;margin-top:6px;padding:8px 10px;border:1px solid var(--line);border-radius:10px;max-width:420px;background:var(--bg2,transparent)}
+.mfile .ic{font-size:20px;line-height:1}
+.mfile .nm{font-weight:600;overflow-wrap:anywhere}
+.mfile img{max-width:100%;max-height:260px;border-radius:8px;display:block}
+.mimg{margin-top:6px;max-width:420px}
+.attached{display:flex;align-items:center;gap:8px;padding:6px 10px;margin:0 12px;border:1px solid var(--line);border-radius:10px;font-size:13px}
 .mtext{max-width:72ch;overflow-wrap:anywhere;line-height:1.55}
 .mtext p{margin:2px 0 0}
 .mtext p+p,.mtext ul+p,.mtext ol+p,.mtext p+ul,.mtext p+ol{margin-top:8px}
@@ -472,8 +478,8 @@ const S = {
   user:'viraj', view:'dashboard', channel:'general', open:null, reportTab:'weekly',
   fPerson:'all', fProject:'all', docSel:'d1', docQ:'', docProj:'all', docEdit:false, docReading:'',
   active:{}, seq:100, recurrences:[],
-  ai:{conv:null, msgs:[], busy:false, draft:'', err:'', last:'', step:'', loaded:false, toolsNow:[]},
-  plan:{busy:false, batch:'', sheet:'', unresolved:[], rows:null}, suggestions:[], sugBusy:false, briefing:null, briefBusy:false,
+  ai:{conv:null, msgs:[], busy:false, draft:'', err:'', last:'', step:'', loaded:false, toolsNow:[], file:null, reading:''},
+  plan:{busy:false, batch:'', sheet:'', unresolved:[], rows:null, covers:'', step:''}, suggestions:[], sugBusy:false, briefing:null, briefBusy:false,
   voice:{listening:false, heard:'', speak:false, hands:false, lang:'en-IN', err:'', speaking:false, pending:'', left:0, vad:''},
   tasks:[
     {id:'t1', title:'Finalize PID scoring schema',        project:'clarityos', who:'ayush',   est:6,  status:'done',  deps:[]},
@@ -651,7 +657,15 @@ function toast(msg){ const el=$('#toast'); el.innerHTML = `<div class="toast" ro
 const MON = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
 const dMon = ms => { const d=new Date(ms); return d.getDate()+' '+MON[d.getMonth()]; };
 const weekOf = () => dMon(WEEK0);
-const weekRange = () => new Date(WEEK0).getMonth()===new Date(WEEK0+4*DAY).getMonth() ? new Date(WEEK0).getDate()+' to '+dMon(WEEK0+4*DAY) : dMon(WEEK0)+' to '+dMon(WEEK0+4*DAY);
+const weekRange = () => { const last=WEEK0+weekDays()[weekDays().length-1]*DAY;
+  return new Date(WEEK0).getMonth()===new Date(last).getMonth() ? new Date(WEEK0).getDate()+' to '+dMon(last) : dMon(WEEK0)+' to '+dMon(last); };
+// Mon to Fri always, and a weekend day whenever it holds work or is today.
+// Without this a Saturday's hours would simply not appear anywhere.
+function weekDays(){
+  const days=[0,1,2,3,4], E=weekEntries(), now=Math.floor((Date.now()-WEEK0)/DAY);
+  [5,6].forEach(i=>{ if(i===now || E.some(e=>Math.floor((e.start-WEEK0)/DAY)===i)) days.push(i); });
+  return days;
+}
 const weekEntries = () => LIVE ? allEntries().filter(e => e.start>=WEEK0 && e.start<WEEK0+7*DAY) : allEntries();
 const dayLbl = ms => LIVE ? new Date(ms).toLocaleDateString([], {weekday:'short',day:'numeric',month:'short'}) : dayName(Math.min(6,Math.max(0,Math.floor((ms-WEEK0)/DAY))));
 // Who a task in this project can be assigned to. LIVE: active people who can see the project (the database enforces the same rule).
@@ -718,6 +732,41 @@ function createRecurrence(f){
 /* ---------- Assistant. In LIVE mode team/backend.js replaces these with calls to the Edge Function. ---------- */
 const DEMO_REPLY = "I'm the demo, so I can't reach your workspace yet.\n\nConnected to the real one I would:\n- read your tasks, time and daily logs\n- **start or pause a timer**, mark something done\n- log time you forgot, create a task, set one to repeat\n\nAsk the same thing again once the assistant is deployed.";
 const AI_STEPS = ['Reading your work', 'Checking your tasks', 'Looking at your hours', 'Thinking'];
+
+// A file you hand the assistant. Its text is pulled out here in the browser —
+// the same reader the Docs screen uses — and travels with your message, so
+// nothing is uploaded and nothing is kept. One file at a time.
+function aiFileBar(){
+  const f = S.ai.file;
+  if(S.ai.reading) return `<div class="aihearbar"><span class="grow">Reading ${esc(S.ai.reading)}…</span></div>`;
+  if(!f) return '';
+  return `<div class="aihearbar"><span>📎</span><span class="grow">${esc(f.name)} <span class="muted">${f.chars.toLocaleString()} characters</span></span><button class="btn sm" data-act="aiunfile">Remove</button></div>`;
+}
+async function pickAIFile(file){
+  if(!file) return;
+  S.ai.file=null; S.ai.reading=file.name; render();
+  let text='';
+  try{ text = /\.(xlsx?|xlsm)$/i.test(file.name) ? sheetToText((await readSheetFile(file)).rows) : await extractDocText(file, file.name); }
+  catch(e){ text=''; }
+  S.ai.reading='';
+  if(!text || !text.trim()){ render(); return toast('No text could be read from that file. A scanned PDF has pictures of words, not words.'); }
+  S.ai.file={ name:file.name, text:text.slice(0, DOC_TEXT_CAP), chars:text.length };
+  render(); const i=$('#aiIn'); if(i) i.focus();
+}
+// A spreadsheet is rows, not prose: lay it out so the model reads it as a table.
+function sheetToText(rows){
+  return (rows||[]).slice(0,400).map(r=>(r||[]).map(c=>String(c==null?'':c).trim()).join(' | ')).join('\n');
+}
+// Everything a person types goes through here, so the attached file rides along
+// with the question and is let go once it has been sent.
+function aiSend(text){
+  const f = S.ai.file, x = String(text||'').trim();
+  if(!x && !f) return;
+  if(!f) return askAI(x);
+  const note = x || 'Read this file and tell me what matters in it.';
+  S.ai.file = null; const el=$('#aiFile'); if(el) el.value='';
+  askAI(note + '\n\n--- ' + f.name + ' (' + f.chars.toLocaleString() + ' characters, attached by me) ---\n' + f.text + '\n--- end of ' + f.name + ' ---');
+}
 function askAI(text){
   text=String(text||'').trim(); if(!text) return;
   S.ai.msgs.push({role:'user', text, at:Date.now()}); S.ai.draft=''; S.ai.err=''; S.ai.last=text; S.ai.busy=true; S.ai.step=AI_STEPS[0]; render();
@@ -1343,10 +1392,24 @@ function planCard(){
     <div style="display:flex;gap:8px">${open.length?`<button class="btn sm pri" data-act="planall">Add all ${open.length}</button>`:''}
     ${open.length||S.plan.unresolved.length?'<button class="btn sm" data-act="plandone">Done</button>':''}</div></div>`;
   if(S.plan.busy) return `<div class="card" style="margin-bottom:16px">${head}
-    <p class="muted" style="margin:8px 0 0">Reading the sheet and working out the tasks…</p></div>`;
+    <p class="muted" style="margin:8px 0 0">${esc(S.plan.step||'Reading it and working out the tasks…')}</p></div>`;
+  // A schedule is read day by day; a sheet without dates stays one list.
+  const dated=open.filter(x=>x.payload&&x.payload.due_date), days=[...new Set(dated.map(x=>x.payload.due_date))].sort();
+  const body = days.length
+    ? days.map(d=>`<h3 class="sech">${esc(dayFull(d))}${(()=>{const h=dated.filter(x=>x.payload.due_date===d).reduce((a,x)=>a+(Number(x.payload.est_hours)||0),0);return h?` · ${h}h`:'';})()}</h3>${proposedList(dated.filter(x=>x.payload.due_date===d))}`).join('')
+      + (open.length>dated.length?`<h3 class="sech">No day given</h3>${proposedList(open.filter(x=>!(x.payload&&x.payload.due_date)))}`:'')
+    : (open.length?proposedList(open):'<p class="muted" style="margin:10px 0 0">Nothing left to add from this.</p>');
   return `<div class="card" style="margin-bottom:16px">${head}
-    ${open.length?proposedList(open):'<p class="muted" style="margin:10px 0 0">Nothing left to add from this sheet.</p>'}
+    ${S.plan.covers?`<p class="muted" style="margin:8px 0 0">${esc(S.plan.covers)}</p>`:''}
+    ${body}
     ${S.plan.unresolved.length?`<h3 class="sech">Could not place these</h3><div class="list">${S.plan.unresolved.map(u=>`<div class="li"><div class="grow"><div>${esc(u.row)}</div><div class="muted">${esc(u.reason)}</div></div></div>`).join('')}</div>`:''}</div>`;
+}
+// "Thu 11 Dec", with today and tomorrow named rather than dated.
+function dayFull(iso){
+  const d=new Date(iso+'T00:00:00'), t=new Date(); t.setHours(0,0,0,0);
+  const days=Math.round((d-t)/86400000);
+  const label=d.toLocaleDateString([], {weekday:'short', day:'numeric', month:'short'});
+  return days===0?'Today · '+label:days===1?'Tomorrow · '+label:label;
 }
 function suggestionsCard(){
   const open=S.suggestions.filter(s=>s.status==='open' && (!s.forUser || s.forUser===S.user));
@@ -1569,8 +1632,11 @@ views.assistant = (docked) => {
     ${S.voice.listening?`<div class="aihearbar" id="aibar"><span class="miclive"></span><span id="aihear">${esc(S.voice.heard||'Say something…')}</span>${S.voice.vad==='on'?'<span class="chip">waits for you to finish</span>':''}<button class="btn sm" data-act="aimic">Stop</button></div>`:''}
     ${S.voice.pending?`<div class="aihearbar queued"><span class="grow">“${esc(S.voice.pending)}”</span><span class="cdown">sending in <b id="aicount">${S.voice.left}</b></span>
       <button class="btn sm" data-act="aiedit">Edit</button><button class="btn sm" data-act="aidrop">Cancel</button><button class="btn sm pri" data-act="ainow">Send now</button></div>`:''}
+    ${aiFileBar()}
     <form class="aicomp" id="aiform">
       ${canHear()?`<button type="button" class="micbtn ${S.voice.listening?'live':''}" data-act="aimic" aria-label="${S.voice.listening?'Stop listening':'Speak instead of typing'}" title="${S.voice.listening?'Stop listening':'Speak instead of typing'}" ${S.ai.busy?'disabled':''}>${MIC}</button>`:''}
+      <label class="micbtn" for="aiFile" title="Attach a PDF or document" aria-label="Attach a PDF or document" style="cursor:pointer;display:flex;align-items:center;justify-content:center">📎</label>
+      <input id="aiFile" type="file" accept="${DOC_ACCEPT},.xls,.xlsx" hidden ${S.ai.busy?'disabled':''}>
       <textarea id="aiIn" rows="1" placeholder="Ask, or tell me what to do…  (Shift+Enter for a new line)" aria-label="Message the assistant" ${S.ai.busy?'disabled':''}>${esc(S.ai.draft)}</textarea>
       <button class="btn pri" type="submit" ${S.ai.busy?'disabled':''}>Send</button></form>
     <div class="aifoot">It acts as you: anything it cannot do by your own permissions, it will say so. Deleting, roles and access always stay with you. <span class="kbd">/</span> from any screen brings you back here.${canHear()?' Tap the microphone and speak — English or Hindi. It waits for you to finish, then shows the words before sending. <span class="kbd">Esc</span> stops everything.':' This browser cannot listen; Chrome or Edge can.'}</div>
@@ -1726,8 +1792,8 @@ views.time = () => {
       ${todays.map(e=>`<tr><td>${dayLbl(e.start)}</td><td>${esc(entryTitle(e))}${e.task?'':' <span class="chip">No task</span>'}${e.manual?' <span class="chip">Added by hand</span>':''}</td><td>${tm(e.start)}</td><td>${e.live?'<span class="chip acc">running</span>':tm(e.end)}</td><td class="r">${h(emin(e))}</td><td class="r">${e.live?'':`<button class="btn sm danger" data-act="delentry" data-id="${e.id}" aria-label="Remove this entry">Remove</button>`}</td></tr>`).join('')}</tbody></table></div></div>`
       + logTimeCard(me);
   } else mine=`<div class="card"><h2>Founder view</h2><p class="muted">Time tracking belongs to team members. ${LIVE?'Read the team timesheet below.':'Use "Viewing as" in the top bar to try a timer, or read the team timesheet below.'}</p></div>`;
-  return mine + `<div class="card" style="margin-top:16px"><h2>Team timesheet <small>hours per day, week of ${weekOf()}</small></h2><div class="tablewrap"><table><thead><tr><th>Member</th>${[0,1,2,3,4].map(i=>`<th class="r">${dayName(i)}</th>`).join('')}<th class="r">Total</th></tr></thead><tbody>
-    ${members().map(m=>{ const row=[0,1,2,3,4].map(i=>sumMin(E.filter(e=>e.person===m.id&&Math.floor((e.start-WEEK0)/DAY)===i))); return `<tr><td>${esc(m.name)}</td>${row.map(v=>`<td class="r">${v?h(v):'–'}</td>`).join('')}<td class="r"><b>${h(row.reduce((a,b)=>a+b,0))}</b></td></tr>`; }).join('')}</tbody></table></div></div>`;
+  return mine + `<div class="card" style="margin-top:16px"><h2>Team timesheet <small>hours per day, week of ${weekOf()}</small></h2><div class="tablewrap"><table><thead><tr><th>Member</th>${weekDays().map(i=>`<th class="r">${dayName(i)}</th>`).join('')}<th class="r">Total</th></tr></thead><tbody>
+    ${members().map(m=>{ const row=weekDays().map(i=>sumMin(E.filter(e=>e.person===m.id&&Math.floor((e.start-WEEK0)/DAY)===i))); return `<tr><td>${esc(m.name)}</td>${row.map(v=>`<td class="r">${v?h(v):'–'}</td>`).join('')}<td class="r"><b>${h(row.reduce((a,b)=>a+b,0))}</b></td></tr>`; }).join('')}</tbody></table></div></div>`;
 };
 
 // Time that was worked but never timed: pick the task (or describe it), the day, when it started and how long.
@@ -1789,6 +1855,7 @@ function docPreview(){
     <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
       ${file?`<button class="btn sm" data-act="opendoc" data-id="${d.id}">Open file</button>`:''}
       ${file?`<button class="btn sm" data-act="readdoc" data-id="${d.id}" ${S.docReading===d.id?'disabled':''}>${S.docReading===d.id?'Reading…':(d.body?'Read again':'Read for the assistant')}</button>`:''}
+      ${d.body&&can('addTask')?`<button class="btn sm pri" data-act="plandoc" data-id="${d.id}" ${S.plan.busy?'disabled':''}>${S.plan.busy?'Planning…':'Plan the work from this'}</button>`:''}
       ${d.body?`<span class="chip good">${d.body.length.toLocaleString()} characters read</span>`:'<span class="chip">Not read yet</span>'}</div>
     <div class="docbody" id="docbody" data-id="${d.id}">${kd.k==='text'?docTextHTML(d):'<p class="muted">Loading preview…</p>'}</div></div>`;
 }
@@ -1824,6 +1891,8 @@ async function readSheetFile(file){
   return { sheet: wb.SheetNames.length > 1 ? name + ' (of ' + wb.SheetNames.length + ' sheets)' : name, rows };
 }
 // Demo mode: there is no assistant to read it, so say so rather than pretend.
+// Demo mode has no assistant to read a roadmap, so it says so rather than inventing a week.
+function planFromDoc(){ toast('Connect the workspace and the assistant reads this roadmap and schedules the whole team.'); }
 function readPlan(){ toast('Connect the workspace and the assistant reads your plan and proposes everyone\'s tasks.'); }
 
 const DOC_TEXT_CAP = 20000;
@@ -1912,7 +1981,7 @@ views.docs = () => { const inProj=S.docProj!=='all'&&visIds().includes(S.docProj
 
 function weekStats(){
   const E=weekEntries();
-  const perDay=[0,1,2,3,4].map(i=>projects.map(p=>E.filter(e=>Math.floor((e.start-WEEK0)/DAY)===i&&TP(e.task)===p.id).reduce((a,e)=>a+emin(e),0)));
+  const perDay=weekDays().map(i=>projects.map(p=>E.filter(e=>Math.floor((e.start-WEEK0)/DAY)===i&&TP(e.task)===p.id).reduce((a,e)=>a+emin(e),0)));
   return {E, perDay, total:teamMin(E)};
 }
 function reportText(){
@@ -1945,9 +2014,9 @@ views.reports = () => {
     <div class="card kpi"><b>${S.tasks.filter(t=>t.status==='doing').length}</b><span>In progress</span></div>
     <div class="card kpi ${S.tasks.some(blocked)?'bad':''}"><b>${S.tasks.filter(blocked).length}</b><span>Blocked</span></div></div>
   <div class="grid g2" style="margin-top:16px">
-    <div class="card"><h2>Hours per day by project <small>Mon to Fri, ${weekRange()}</small></h2>
+    <div class="card"><h2>Hours per day by project <small>${dayName(0)} to ${dayName(weekDays()[weekDays().length-1])}, ${weekRange()}</small></h2>
       <div class="chart">${perDay.map(d=>{ const tot=d.reduce((a,b)=>a+b,0)/60; return `<div class="d"><span class="v">${tot?tot.toFixed(1):''}</span><div class="stack" style="height:${tot/max*150}px">${d.map((v,i)=>`<span style="height:${tot?v/60/tot*100:0}%;background:${projects[i].c}" title="${esc(projects[i].name)} ${h(v)}"></span>`).join('')}</div></div>`; }).join('')}</div>
-      <div class="xl">${[0,1,2,3,4].map(i=>`<span>${dayName(i)}</span>`).join('')}</div>
+      <div class="xl">${weekDays().map(i=>`<span>${dayName(i)}</span>`).join('')}</div>
       <div class="legend">${projects.map(p=>`<span><i class="dot" style="display:inline-block;background:${p.c};margin-right:6px"></i>${esc(p.name)}</span>`).join('')}</div></div>
     <div class="card"><h2>Hours by member</h2><div class="list">${members().map(m=>{ const min=personMin(E,m.id); return `<div class="li">${av(m.id)}<div class="grow"><div style="display:flex;justify-content:space-between"><span>${esc(m.name)}</span><span class="mono">${h(min)}</span></div><div class="bar" style="margin-top:5px"><span style="width:${Math.min(100,min/60/m.cap*100)}%;background:${m.c}"></span></div></div></div>`; }).join('')}</div></div>
   </div>
@@ -2000,21 +2069,35 @@ function fmtMsg(raw, ids){
 function msgHTML(m, cont){
   const ids = (m.mentions || []).filter(id => people.some(p => p.id === id)).sort((a, b) => P(b).name.length - P(a).name.length);
   const key = String(m.id || ''), long = m.x.length > 700 || m.x.split('\n').length > 12, open = S.expanded.has(key);
+  // Only words can be edited, so a message that is just a file offers no Edit.
   const mine = m.who === S.user, canDel = mine || P(S.user).rk === 'super_admin', editing = S.editing === key;
-  const acts = !editing && m.id ? `<span class="mact">${FEAT.react?`<button data-act="rxopen" data-id="${esc(key)}" aria-label="React" title="React">😊</button>`:''}${FEAT.reply?`<button data-act="reply" data-id="${esc(key)}" aria-label="Reply" title="Reply">↩ Reply</button>`:''}<button data-act="copymsg" data-id="${esc(key)}" aria-label="Copy text" title="Copy text">Copy</button>${mine?`<button data-act="msgedit" data-id="${esc(key)}" aria-label="Edit message">Edit</button>`:''}${canDel?`<button class="del" data-act="msgdel" data-id="${esc(key)}" aria-label="Delete message">Delete</button>`:''}${S.rxFor===key?rxPicker(key):''}</span>` : '';
+  const acts = !editing && m.id ? `<span class="mact">${FEAT.react?`<button data-act="rxopen" data-id="${esc(key)}" aria-label="React" title="React">😊</button>`:''}${FEAT.reply?`<button data-act="reply" data-id="${esc(key)}" aria-label="Reply" title="Reply">↩ Reply</button>`:''}<button data-act="copymsg" data-id="${esc(key)}" aria-label="Copy text" title="Copy text">Copy</button>${mine&&m.x?`<button data-act="msgedit" data-id="${esc(key)}" aria-label="Edit message">Edit</button>`:''}${canDel?`<button class="del" data-act="msgdel" data-id="${esc(key)}" aria-label="Delete message">Delete</button>`:''}${S.rxFor===key?rxPicker(key):''}</span>` : '';
   const q = m.reply && S.msgs.find(x => String(x.id) === String(m.reply));
   const quote = m.reply ? `<button class="quote" data-act="jumpmsg" data-id="${esc(String(m.reply))}">${q?`<b>${esc(P(q.who).name)}</b>${esc(clip(q.x.replace(/\s+/g,' '),90))}`:'<i>Original message was deleted</i>'}</button>` : '';
   const rx = m.rx ? Object.entries(m.rx).filter(([,ids]) => ids.length) : [];
   const rxs = rx.length ? `<div class="rxs">${rx.map(([e,ids]) => `<button class="rx ${ids.includes(S.user)?'mine':''}" data-act="rx" data-id="${esc(key)}" data-e="${e}" title="${esc(ids.map(i=>P(i).name).join(', '))}">${e} ${ids.length}</button>`).join('')}</div>` : '';
   const body = editing
     ? `<div class="medit"><textarea id="msgEdit" maxlength="${MAX_MSG}" aria-label="Edit message">${esc(m.x)}</textarea><div style="display:flex;gap:8px;margin-top:6px"><button class="btn pri sm" data-act="msgsave" data-id="${esc(key)}">Save</button><button class="btn sm" data-act="msgcancel">Cancel</button><span class="muted" style="font-size:12px;align-self:center">Enter to save · Shift+Enter for a new line · Esc to cancel</span></div></div>`
-    : `<div class="mtext ${long && !open ? 'clamp' : ''}">${fmtMsg(m.x, ids)}</div>${long ? `<button class="more" data-act="msgmore" data-id="${esc(key)}">${open ? 'Show less' : 'Show more'}</button>` : ''}`;
+    : (m.x ? `<div class="mtext ${long && !open ? 'clamp' : ''}">${fmtMsg(m.x, ids)}</div>${long ? `<button class="more" data-act="msgmore" data-id="${esc(key)}">${open ? 'Show less' : 'Show more'}</button>` : ''}` : '');
+  const file = m.file ? fileCard(m.file, key) : '';
   const tShort = String(m.t).replace(/^.* (?=\d)/, '');
-  return `<div class="msg ${ids.includes(S.user) ? 'forme' : ''} ${cont ? 'cont' : ''}" data-mid="${esc(key)}">${cont ? `<span class="avsp">${esc(tShort)}</span>` : av(m.who)}<div class="grow"><span class="mhead"><b>${esc(P(m.who).name)}</b><span class="t">${esc(tShort)}</span></span>${m.edited?'<span class="ed">(edited)</span>':''}${quote}${body}${rxs}</div>${acts}</div>`;
+  return `<div class="msg ${ids.includes(S.user) ? 'forme' : ''} ${cont ? 'cont' : ''}" data-mid="${esc(key)}">${cont ? `<span class="avsp">${esc(tShort)}</span>` : av(m.who)}<div class="grow"><span class="mhead"><b>${esc(P(m.who).name)}</b><span class="t">${esc(tShort)}</span></span>${m.edited?'<span class="ed">(edited)</span>':''}${quote}${body}${file}${rxs}</div>${acts}</div>`;
 }
-S.editing = null;
+// A file sent in chat. An image shows itself; everything else is a card you open.
+// The link is fetched when clicked, because a private file's URL is short-lived.
+function fileCard(f, key){
+  const img = /^image\//.test(f.type||'') || /\.(png|jpe?g|gif|webp|svg)$/i.test(f.name||'');
+  const open = `<button class="btn sm" data-act="openfile" data-id="${esc(key)}">Open</button>`;
+  if(img && f.url) return `<div class="mimg"><a href="${esc(f.url)}" target="_blank" rel="noopener"><img src="${esc(f.url)}" alt="${esc(f.name||'image')}" loading="lazy"></a></div>`;
+  if(img) return `<div class="mfile"><span class="ic">🖼️</span><div class="grow"><div class="nm">${esc(f.name||'image')}</div><div class="muted">${esc(fmtSize(f.size||0))}</div></div>${open}</div>`;
+  return `<div class="mfile"><span class="ic">${/pdf/i.test(f.type||f.name||'')?'📕':'📎'}</span><div class="grow"><div class="nm">${esc(f.name||'file')}</div><div class="muted">${esc(fmtSize(f.size||0))}</div></div>${open}</div>`;
+}
+S.editing = null; S.attach = null;
 // Editing and deleting messages. Live mode replaces both with database calls.
 let saveMsgEdit = (id, text) => { const m = S.msgs.find(x => String(x.id) === String(id)); if (!m) return; if (text !== m.x){ m.x = text; m.edited = true; } S.editing = null; toast('Message updated.'); refreshMsgs(); };
+// Live mode replaces this: a private file needs a fresh signed URL each time.
+let openChatFile = id => { const m=S.msgs.find(x=>String(x.id)===String(id));
+  if(m&&m.file&&m.file.url) window.open(m.file.url,'_blank','noopener'); else toast('That file is not available here.'); };
 let deleteMsg = id => { S.msgs = S.msgs.filter(x => String(x.id) !== String(id)); S.notifs = S.notifs.filter(n => String(n.msg) !== String(id)); toast('Message deleted.'); refreshMsgs(); renderSide(); renderTop(); };
 function refreshMsgs(keepScroll){ const b=$('#msgs'); if(!b) return; const st=b.scrollTop, atEnd=b.scrollHeight-b.scrollTop-b.clientHeight<40; b.innerHTML=msgList(); b.scrollTop=keepScroll||!atEnd?st:b.scrollHeight; }
 const dayLabel = at => { const d = new Date(at), t = new Date(), y = new Date(); y.setDate(t.getDate() - 1);
@@ -2033,7 +2116,27 @@ function msgList(){
   return out.join('');
 }
 views.chat = () => `<div class="chat"><div class="card chans" style="padding:8px">${visChannels().map(([id,n])=>{ const u=id===S.channel?0:unreadIn(id); return `<button data-act="chan" data-id="${id}" aria-current="${S.channel===id}"># ${esc(n)}${u?`<span class="cnt" aria-label="${u} unread">${cap99(u)}</span>`:''}</button>`; }).join('')}</div>
-  <div class="card room"><div class="msgs" id="msgs">${msgList()}</div><button class="jump" id="jumpBtn" data-act="jump" hidden aria-label="Jump to the latest message" title="Jump to the latest message">↓<span class="n"></span></button><div class="compose">${replyBar()}<div id="mbox"></div><textarea id="msgIn" rows="1" autocomplete="off" placeholder="Message #${esc(LIVE?chanName(S.channel):S.channel)}  (Shift+Enter for a new line)" aria-label="Message"></textarea><button class="btn pri" data-act="send">Send</button></div></div></div>`;
+  <div class="card room"><div class="msgs" id="msgs">${msgList()}</div><button class="jump" id="jumpBtn" data-act="jump" hidden aria-label="Jump to the latest message" title="Jump to the latest message">↓<span class="n"></span></button><div class="compose">${replyBar()}${attachBar()}<div id="mbox"></div><label class="btn sm" for="chatFile" title="Attach a file" aria-label="Attach a file" style="cursor:pointer;align-self:flex-end">📎</label><input id="chatFile" type="file" accept="${CHAT_ACCEPT}" hidden><textarea id="msgIn" rows="1" autocomplete="off" placeholder="Message #${esc(LIVE?chanName(S.channel):S.channel)}  (Shift+Enter for a new line)" aria-label="Message"></textarea><button class="btn pri" data-act="send">Send</button></div></div></div>`;
+// PDFs, images, documents and sheets. One file per message, 25 MB, the same
+// ceiling the database enforces.
+const CHAT_ACCEPT = '.pdf,.doc,.docx,.ppt,.pptx,.xls,.xlsx,.csv,.txt,.md,.png,.jpg,.jpeg,.gif,.webp,.svg,.zip';
+const MAX_CHAT_FILE = 25 * 1024 * 1024;
+function attachBar(){
+  const f = S.attach;
+  if(!f) return '';
+  return `<div class="attached" id="attachbar"><span>📎</span><span class="grow">${esc(f.name)} <span class="muted">${esc(fmtSize(f.size))}</span></span>${f.busy?'<span class="muted">Sending…</span>':'<button class="btn sm" data-act="unattach" aria-label="Remove this file">Remove</button>'}</div>`;
+}
+function pickChatFile(f){
+  if(!f) return;
+  if(f.size > MAX_CHAT_FILE) return toast('That file is '+fmtSize(f.size)+'. The limit is 25 MB — put it in Docs instead and share the link.');
+  S.attach = { file:f, name:f.name, size:f.size, type:f.type || '' };
+  paintAttach(); const i=$('#msgIn'); if(i) i.focus();
+}
+function paintAttach(){
+  const c = document.querySelector('.room .compose'); if(!c) return;
+  const old = $('#attachbar'); if(old) old.remove();
+  const html = attachBar(); if(html) c.insertAdjacentHTML('afterbegin', html);
+}
 // The @mention picker under the message box.
 function mentionQuery(){ const i=$('#msgIn'); if(!i) return null; const before=i.value.slice(0, i.selectionStart); const m=/(^|\s)@([^\s@]{0,30})$/.exec(before); return m ? {q:m[2].toLowerCase(), start:before.length-m[2].length-1} : null; }
 function renderMbox(){
@@ -2273,8 +2376,10 @@ document.addEventListener('click', e=>{
   else if(a==='brief'){ refreshBriefing(); }
   else if(a==='addall'){ acceptBatch(); }
   else if(a==='planall'){ acceptPlan(); }
-  else if(a==='plandone'){ S.plan={busy:false, batch:'', sheet:'', unresolved:[], rows:null}; render(); }
+  else if(a==='plandone'){ S.plan={busy:false, batch:'', sheet:'', unresolved:[], rows:null, covers:'', step:''}; render(); }
+  else if(a==='plandoc'){ planFromDoc(id); }
   else if(a==='aiask'){ askAI(id); }
+  else if(a==='aiunfile'){ S.ai.file=null; const el=$('#aiFile'); if(el) el.value=''; render(); }
   else if(a==='ainew'){ hushVoice(); S.ai={conv:null, msgs:[], busy:false, draft:'', err:'', last:'', step:'', loaded:true, toolsNow:[]}; render(); }
   else if(a==='aimic'){ toggleListening(); }
   else if(a==='aiedit'){ cancelSend(true); }
@@ -2294,7 +2399,7 @@ document.addEventListener('click', e=>{
   else if(a==='rmdep'){ removeDep(S.open,id); }
   else if(a==='doc'){ S.docSel=id; S.docEdit=false; $('#doclist').innerHTML=docList(); $('#docprev').innerHTML=docPreview(); loadDocBody(); }
   else if(a==='rtab'){ S.reportTab=id; render(); }
-  else if(a==='chan'){ S.channel=id; render(); }
+  else if(a==='chan'){ S.channel=id; S.attach=null; render(); }   // a file was picked for the channel you were in
   else if(a==='send'){ sendMsg(); }
   else if(a==='mpick'){ pickMention(id); }
   else if(a==='people'){ S.open='people'; renderDrawer(); }
@@ -2310,12 +2415,16 @@ document.addEventListener('click', e=>{
   else if(a==='copyreport'){ const txt=reportText(); try{ navigator.clipboard.writeText(txt).then(()=>toast('Report copied.'),()=>toast('Copy was blocked here.')); }catch(err){ toast('Copy was blocked here.'); } }
   else if(a==='signout'){ signOut(); }
   else if(a==='opendoc'){ openDoc(id); }
+  else if(a==='unattach'){ S.attach=null; paintAttach(); const f=$('#chatFile'); if(f) f.value=''; }
+  else if(a==='openfile'){ openChatFile(id); }
   else if(a==='readdoc'){ readDoc(id); }
   else if(a==='login'){ S.user=id; try{ if($('#keep').checked) localStorage.setItem('goxl_user',id); }catch(e){} $('#overlay').innerHTML=''; render(); }
 });
 document.addEventListener('submit', e=>{ if(e.target.id!=='genform') return; e.preventDefault(); const n=$('#genNote').value.trim(); if(!n) return toast('Say what you are working on.'); S.open=null; renderDrawer(); startGeneral(S.user,n); });
 document.addEventListener('change', e=>{
   const id=e.target.id, d=e.target.dataset;
+  if(id==='chatFile'){ pickChatFile(e.target.files[0]); e.target.value=''; return; }
+  if(id==='aiFile'){ pickAIFile(e.target.files[0]); e.target.value=''; return; }
   if(d.up){ [...e.target.files].forEach(f=>addDocFile(f,d.up)); e.target.value=''; return; }
   if(d.role){ setRole(d.role,e.target.value); return; }
   if(d.acc){ const [pid,pr]=d.acc.split(':'); setAccess(pid,pr,e.target.checked); return; }
@@ -2363,10 +2472,10 @@ document.addEventListener('keydown', e=>{
   if(e.key==='Escape' && S.aiDock && S.open===null){ S.aiDock=false; render(); return; }
   if(e.key==='/' && !/^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName) && !e.metaKey && !e.ctrlKey && S.open===null){
     e.preventDefault(); S.view='assistant'; render(); return; }
-  if(e.target.id==='aiIn' && e.key==='Enter' && !e.shiftKey){ e.preventDefault(); const x=e.target.value.trim(); if(x) askAI(x); return; }
+  if(e.target.id==='aiIn' && e.key==='Enter' && !e.shiftKey){ e.preventDefault(); const x=e.target.value.trim(); if(x||S.ai.file) aiSend(x); return; }
   if(e.target.id==='npName'&&e.key==='Enter'){ e.preventDefault(); createProject(); return; } if(e.target.id==='msgIn' && S.mbox && ['ArrowDown','ArrowUp','Enter','Tab','Escape'].includes(e.key)){ e.preventDefault(); const n=S.mbox.list.length; if(e.key==='ArrowDown') S.mbox.sel=(S.mbox.sel+1)%n; else if(e.key==='ArrowUp') S.mbox.sel=(S.mbox.sel+n-1)%n; else if(e.key==='Escape'){ S.mbox=null; $('#mbox').innerHTML=''; return; } else { pickMention(S.mbox.list[S.mbox.sel].id); return; } renderMbox(); return; } if(e.target.id==='msgIn' && e.key==='Enter' && !e.shiftKey && !e.isComposing){ e.preventDefault(); sendMsg(); } if(e.target.id==='msgEdit'){ if(e.key==='Escape'){ e.preventDefault(); e.stopPropagation(); S.editing=null; refreshMsgs(true); return; } if(e.key==='Enter' && !e.shiftKey && !e.isComposing){ e.preventDefault(); const b=document.querySelector('[data-act="msgsave"]'); if(b) b.click(); } } if(e.key==='Escape' && S.open!==null){ S.open=null; renderDrawer(); } });
 document.addEventListener('submit', e=>{
-  if(e.target.id==='aiform'){ e.preventDefault(); const i=$('#aiIn'); const x=i.value.trim(); if(!x) return; askAI(x); return; }
+  if(e.target.id==='aiform'){ e.preventDefault(); const i=$('#aiIn'); const x=i.value.trim(); if(!x && !S.ai.file) return; aiSend(x); return; }
   if(e.target.id==='ltform'){ e.preventDefault();
     const day=$('#ltDay').value, at=$('#ltStart').value||'09:00';
     if(!day) return toast('Pick the day.');
@@ -2382,10 +2491,13 @@ document.addEventListener('submit', e=>{
 function growBox(t){ t.style.height='auto'; t.style.height=Math.min(t.scrollHeight+2,200)+'px'; }
 const MAX_MSG = 4000;
 function sendMsg(){
-  const i=$('#msgIn'); const x=i.value.trim(); if(!x) return;
+  const i=$('#msgIn'); const x=i.value.trim(); const at=S.attach;
+  if(!x && !at) return;
   if(x.length>MAX_MSG) return toast('That message is too long: '+x.length+' characters. The limit is '+MAX_MSG+'. Split it, or upload it to Docs.');
   i.style.height='';
   const mentions=mentionsIn(x), m={id:'m'+(++S.seq),ch:S.channel,who:S.user,t:tm(Date.now()),at:Date.now(),x,mentions,reply:S.replyTo||null};
+  // Demo mode keeps the file in the browser: a blob the page can open, nothing uploaded.
+  if(at){ m.file={ name:at.name, size:at.size, type:at.type, url:URL.createObjectURL(at.file) }; S.attach=null; paintAttach(); }
   S.replyTo=null; delete S.chatDrafts[S.channel]; S.newFrom[S.channel]=0; const rb=$('#replybar'); if(rb) rb.remove();
   S.msgs.push(m); i.value=''; S.mentionPick.clear(); const mb=$('#mbox'); if(mb) mb.innerHTML=''; S.mbox=null;
   mentions.filter(id=>channelMembers(S.channel).some(p=>p.id===id)).forEach(id=>S.notifs.unshift({id:'n'+(++S.seq),user:id,actor:S.user,channel:S.channel,msg:m.id,excerpt:x.slice(0,160),when:tm(Date.now()),read:false}));

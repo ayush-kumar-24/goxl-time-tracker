@@ -117,8 +117,10 @@
     }));
     const seenMsg = S.msgs && S.msgs._live ? new Set(S.msgs.map(m => m.id)) : null;
     const seenNotif = S.notifs && S.notifs._live ? new Set(S.notifs.map(n => n.id)) : null;
-    S.msgs = msgs.slice().reverse().map(m => ({ id: m.id, ch: m.channel, who: m.user_id, t: stamp(m.created_at), at: Date.parse(m.created_at), atIso: m.created_at, x: m.body, mentions: m.mentions || [], edited: !!m.edited_at }));
+    S.msgs = msgs.slice().reverse().map(m => ({ id: m.id, ch: m.channel, who: m.user_id, t: stamp(m.created_at), at: Date.parse(m.created_at), atIso: m.created_at, x: m.body, mentions: m.mentions || [], edited: !!m.edited_at,
+      file: m.file_path ? { path: m.file_path, name: m.file_name || 'file', type: m.file_type || '', size: Number(m.file_size) || 0 } : null }));
     S.msgs._live = true;
+    await signChatImages();
     S.notifs = nts.map(n => ({ id: n.id, kind: n.kind || 'mention', actor: n.actor_id || '', channel: n.channel,
       msg: n.message_id, task: n.task_id || '', excerpt: n.excerpt || '', when: stamp(n.created_at), read: !!n.read_at }));
     S.notifs._live = true;
@@ -411,6 +413,26 @@
     S.plan.busy = false; S.plan.rows = null; render();
   };
 
+  // A roadmap document: the assistant reads it and schedules the days it covers.
+  // Same cards, same single "Add all" — only the source is a document, not a sheet.
+  planFromDoc = async function (docId) {
+    const d = S.docs.find(x => x.id === docId);
+    if (!d) return;
+    if (!d.body) return toast('Press "Read for the assistant" first, so it can see what is in there.');
+    S.plan.busy = true; S.plan.batch = ''; S.plan.unresolved = []; S.plan.covers = '';
+    S.plan.sheet = d.name; S.plan.step = 'Reading ' + d.name + ' and planning the days it covers…';
+    S.open = null; S.view = 'tasks'; render();
+    try {
+      const r = await callAssistant({ mode: 'roadmap', doc_id: docId });
+      S.plan.batch = r.batch || ''; S.plan.unresolved = r.unresolved || []; S.plan.covers = r.covers || '';
+      await loadAll(); dirty = false;
+      const n = (r.suggestions || []).length;
+      toast(n ? n + ' task' + (n === 1 ? '' : 's') + ' planned' + (r.covers ? ' — ' + r.covers : '') + '. Check them, then add.'
+              : 'Nothing in that document could be turned into tasks.');
+    } catch (e) { toast(say(e)); S.plan.sheet = ''; }
+    S.plan.busy = false; S.plan.step = ''; render();
+  };
+
   acceptPlan = function () {
     const batch = S.plan.batch;
     const open = S.suggestions.filter(x => x.status === 'open' && x.batch === batch && x.kind === 'task');
@@ -554,13 +576,33 @@
   };
 
   sendMsg = async function () {
-    const i = $('#msgIn'), x = i.value.trim(); if (!x) return;
+    const i = $('#msgIn'), x = i.value.trim(), at = S.attach;
+    if (!x && !at) return;
     if (x.length > MAX_MSG) return toast('That message is too long: ' + x.length + ' characters. The limit is ' + MAX_MSG + '. Split it, or upload it to Docs.');
+    if (at && at.busy) return;
     i.value = ''; i.style.height = ''; const mentions = mentionsIn(x); S.mentionPick.clear(); S.mbox = null; const mb = $('#mbox'); if (mb) mb.innerHTML = '';
     const row = { channel: S.channel, user_id: S.user, body: x.slice(0, 4000) };
+
+    // The file goes up first. If the message then fails to insert we take the
+    // object back out, rather than leave a file nobody can reach.
+    let path = '';
+    if (at) {
+      at.busy = true; paintAttach();
+      path = S.channel + '/' + crypto.randomUUID() + '-' + at.name.replace(/[^\w.\- ]+/g, '_').slice(0, 120);
+      const up = await sb.storage.from('chat-files').upload(path, at.file, { contentType: at.type || 'application/octet-stream' });
+      at.busy = false;
+      if (up.error) { i.value = x; paintAttach(); return toast(say(up.error)); }
+      Object.assign(row, { file_path: path, file_name: at.name, file_type: at.type || '', file_size: at.size });
+      S.attach = null; paintAttach(); const fi = $('#chatFile'); if (fi) fi.value = '';
+    }
+
     let r = await sb.from('messages').insert(mentions.length ? Object.assign({ mentions }, row) : row);
     if (r.error && mentions.length && /mentions/.test(r.error.message || '')) r = await sb.from('messages').insert(row);   // before the mentions migration
-    if (r.error) { i.value = x; return toast(say(r.error)); }
+    if (r.error && path && /file_path|file_name|file_type|file_size/.test(r.error.message || '')) {
+      await sb.storage.from('chat-files').remove([path]);
+      return toast('Files in chat need the latest migration. Run supabase/migrations/20261207090000_chat_files.sql, then try again.');
+    }
+    if (r.error) { i.value = x; if (path) await sb.storage.from('chat-files').remove([path]); return toast(say(r.error)); }
     if (mentions.length) toast('Sent. ' + mentions.map(id => P(id).name).join(', ') + (mentions.length === 1 ? ' was' : ' were') + ' notified.');
     try { await loadAll(); } catch (_) { return; }
     delete S.chatDrafts[S.channel]; S.newFrom[S.channel] = 0;
@@ -573,9 +615,41 @@
     S.editing = null;
   }, 'Message updated.');
   deleteMsg = id => run(async () => {
+    const m = S.msgs.find(x => String(x.id) === String(id));
     const r = must(await sb.from('messages').delete().eq('id', id).select('id'));
     if (!r.length) throw new Error('Only the person who wrote a message, or a Super Admin, can delete it.');
+    // The row is gone; take its file with it, so the bucket does not fill up
+    // with things no message points at any more.
+    if (m && m.file && m.file.path) await sb.storage.from('chat-files').remove([m.file.path]);
   }, 'Message deleted.');
+
+  // Images shown inline need a URL the <img> can load, and a private bucket
+  // gives out only short-lived ones. Sign the recent ones in a single call and
+  // remember them until they are nearly expired, so scrolling costs nothing.
+  const signedUrls = new Map();
+  async function signChatImages() {
+    const isImg = f => f && (/^image\//.test(f.type || '') || /\.(png|jpe?g|gif|webp|svg)$/i.test(f.name || ''));
+    const now = Date.now();
+    const want = S.msgs.filter(m => isImg(m.file)).slice(-60);
+    want.forEach(m => { const c = signedUrls.get(m.file.path); if (c && c.until > now) m.file.url = c.url; });
+    const missing = [...new Set(want.filter(m => !m.file.url).map(m => m.file.path))];
+    if (!missing.length) return;
+    const r = await sb.storage.from('chat-files').createSignedUrls(missing, 3600);
+    if (r.error || !r.data) return;                       // the cards still open on click
+    const byPath = new Map(r.data.filter(x => x.signedUrl).map(x => [x.path, x.signedUrl]));
+    byPath.forEach((url, path) => signedUrls.set(path, { url, until: now + 55 * 60000 }));
+    want.forEach(m => { if (!m.file.url && byPath.has(m.file.path)) m.file.url = byPath.get(m.file.path); });
+  }
+
+  // A private file has no permanent URL: ask for a short-lived one each time.
+  openChatFile = async function (id) {
+    const m = S.msgs.find(x => String(x.id) === String(id));
+    if (!m || !m.file || !m.file.path) return toast('That file is not available.');
+    try {
+      const r = must(await sb.storage.from('chat-files').createSignedUrl(m.file.path, 300));
+      window.open(r.signedUrl, '_blank', 'noopener');
+    } catch (e) { toast(say(e)); }
+  };
   // Presence: check in now, every minute, and whenever the tab comes back into view.
   const touch = () => { if (!document.hidden) sb.rpc('touch_presence').then(() => {}, () => {}); };
   setInterval(touch, 60000);
