@@ -755,7 +755,7 @@ async function pickAIFile(file){
 }
 // A spreadsheet is rows, not prose: lay it out so the model reads it as a table.
 function sheetToText(rows){
-  return (rows||[]).slice(0,400).map(r=>(r||[]).map(c=>String(c==null?'':c).trim()).join(' | ')).join('\n');
+  return (rows||[]).slice(0,2000).map(r=>(r||[]).map(c=>String(c==null?'':c).trim()).join(' | ')).join('\n');
 }
 // Everything a person types goes through here, so the attached file rides along
 // with the question and is let go once it has been sent.
@@ -1895,7 +1895,9 @@ async function readSheetFile(file){
 function planFromDoc(){ toast('Connect the workspace and the assistant reads this roadmap and schedules the whole team.'); }
 function readPlan(){ toast('Connect the workspace and the assistant reads your plan and proposes everyone\'s tasks.'); }
 
-const DOC_TEXT_CAP = 20000;
+// How much text we keep from a document: about forty PDF pages. Past this the
+// cost of sending it to the model on every call outweighs the tail of the file.
+const DOC_TEXT_CAP = 120000;
 const tidyText = t => String(t||'').replace(/\r\n?/g,'\n').replace(/[ \t]+/g,' ')
   .replace(/\n{3,}/g,'\n\n').trim().slice(0, DOC_TEXT_CAP);
 async function extractDocText(blobOrFile, name){
@@ -1912,7 +1914,7 @@ async function extractDocText(blobOrFile, name){
       lib.GlobalWorkerOptions.workerSrc = '/team/vendor/pdf.worker-3.11.174.min.js';
       const pdf = await lib.getDocument({data:buf}).promise;
       const parts = [];
-      for(let i=1; i<=Math.min(pdf.numPages, 80); i++){
+      for(let i=1; i<=Math.min(pdf.numPages, 400); i++){
         const page = await pdf.getPage(i), c = await page.getTextContent();
         parts.push(c.items.map(x=>x.str).join(' '));
         if(parts.join(' ').length > DOC_TEXT_CAP) break;
@@ -2117,10 +2119,9 @@ function msgList(){
 }
 views.chat = () => `<div class="chat"><div class="card chans" style="padding:8px">${visChannels().map(([id,n])=>{ const u=id===S.channel?0:unreadIn(id); return `<button data-act="chan" data-id="${id}" aria-current="${S.channel===id}"># ${esc(n)}${u?`<span class="cnt" aria-label="${u} unread">${cap99(u)}</span>`:''}</button>`; }).join('')}</div>
   <div class="card room"><div class="msgs" id="msgs">${msgList()}</div><button class="jump" id="jumpBtn" data-act="jump" hidden aria-label="Jump to the latest message" title="Jump to the latest message">↓<span class="n"></span></button><div class="compose">${replyBar()}${attachBar()}<div id="mbox"></div><label class="btn sm" for="chatFile" title="Attach a file" aria-label="Attach a file" style="cursor:pointer;align-self:flex-end">📎</label><input id="chatFile" type="file" accept="${CHAT_ACCEPT}" hidden><textarea id="msgIn" rows="1" autocomplete="off" placeholder="Message #${esc(LIVE?chanName(S.channel):S.channel)}  (Shift+Enter for a new line)" aria-label="Message"></textarea><button class="btn pri" data-act="send">Send</button></div></div></div>`;
-// PDFs, images, documents and sheets. One file per message, 25 MB, the same
-// ceiling the database enforces.
 const CHAT_ACCEPT = '.pdf,.doc,.docx,.ppt,.pptx,.xls,.xlsx,.csv,.txt,.md,.png,.jpg,.jpeg,.gif,.webp,.svg,.zip';
-const MAX_CHAT_FILE = 25 * 1024 * 1024;
+// PDFs, images, documents and sheets. One file per message, 50 MB.
+const MAX_CHAT_FILE = 50 * 1024 * 1024;   // Supabase Storage's own ceiling
 function attachBar(){
   const f = S.attach;
   if(!f) return '';
@@ -2128,7 +2129,7 @@ function attachBar(){
 }
 function pickChatFile(f){
   if(!f) return;
-  if(f.size > MAX_CHAT_FILE) return toast('That file is '+fmtSize(f.size)+'. The limit is 25 MB — put it in Docs instead and share the link.');
+  if(f.size > MAX_CHAT_FILE) return toast('That file is '+fmtSize(f.size)+'. The limit is 50 MB — put it in Docs instead and share the link.');
   S.attach = { file:f, name:f.name, size:f.size, type:f.type || '' };
   paintAttach(); const i=$('#msgIn'); if(i) i.focus();
 }
@@ -2489,7 +2490,7 @@ document.addEventListener('submit', e=>{
 });
 // The message box grows with its text, up to a limit, then scrolls.
 function growBox(t){ t.style.height='auto'; t.style.height=Math.min(t.scrollHeight+2,200)+'px'; }
-const MAX_MSG = 4000;
+const MAX_MSG = 10000;
 function sendMsg(){
   const i=$('#msgIn'); const x=i.value.trim(); const at=S.attach;
   if(!x && !at) return;

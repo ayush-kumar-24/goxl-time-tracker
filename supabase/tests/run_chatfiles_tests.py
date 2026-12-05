@@ -45,8 +45,13 @@ f = q("""insert into messages(channel,body,file_path,file_name,file_type,file_si
          values ('general','','general/bbb-shot.png','shot.png','image/png',4000) returning file_name""")
 eq("a file with no words is accepted", f, [('shot.png',)])
 refused("a message with neither words nor a file is not", lambda: q("insert into messages(channel,body) values ('general','')"), "check")
-refused("a file over 25 MB is refused", lambda: q(
-    "insert into messages(channel,body,file_path,file_name,file_size) values ('general','big','general/c-x.pdf','x.pdf',26214401)"), "check")
+refused("a file over 50 MB is refused", lambda: q(
+    "insert into messages(channel,body,file_path,file_name,file_size) values ('general','big','general/c-x.pdf','x.pdf',52428801)"), "check")
+eq("a 40 MB PDF is fine", bool(q(
+    "insert into messages(channel,body,file_path,file_name,file_size) values ('general','big','general/c-y.pdf','y.pdf',41943040) returning id")), True)
+eq("and a message may be 10,000 characters long", bool(q(
+    "insert into messages(channel,body) values ('general',%s) returning id", ('y' * 10000,))), True)
+refused("but not more", lambda: q("insert into messages(channel,body) values ('general',%s)", ('y' * 10001,)), "check")
 
 print("\n--- Sharing a file asks about the channel, not about uploadDoc ---")
 # A document is a lasting record of a project and uploading one is a permission.

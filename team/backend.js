@@ -581,7 +581,7 @@
     if (x.length > MAX_MSG) return toast('That message is too long: ' + x.length + ' characters. The limit is ' + MAX_MSG + '. Split it, or upload it to Docs.');
     if (at && at.busy) return;
     i.value = ''; i.style.height = ''; const mentions = mentionsIn(x); S.mentionPick.clear(); S.mbox = null; const mb = $('#mbox'); if (mb) mb.innerHTML = '';
-    const row = { channel: S.channel, user_id: S.user, body: x.slice(0, 4000) };
+    const row = { channel: S.channel, user_id: S.user, body: x.slice(0, MAX_MSG) };
 
     // The file goes up first. If the message then fails to insert we take the
     // object back out, rather than leave a file nobody can reach.

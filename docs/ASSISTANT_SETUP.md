@@ -161,7 +161,7 @@ sheet you are about to throw away, a page you want read once. For a roadmap or
 a spec the team will come back to, put it in **Docs** instead — then it has a
 home, everyone can read it, and the assistant can find it by itself.
 
-Up to 20,000 characters of the file are sent. A scanned PDF is pictures of
+Up to 120,000 characters of the file are sent — about forty pages of a PDF. A scanned PDF is pictures of
 words, not words, so nothing comes out of it; the page says so rather than
 sending an empty file.
 
@@ -171,7 +171,7 @@ A roadmap in a PDF is useless to the assistant until somebody has read it. On th
 screen each document now has a **Read for the assistant** button: the file is downloaded
 with that person's own signed link, the text is pulled out **in their browser** — PDF
 through pdf.js, Word through mammoth, PowerPoint through JSZip, plain text as it is — and
-saved on the document's own row, up to 20,000 characters. Uploads are read automatically,
+saved on the document's own row, up to 120,000 characters. Uploads are read automatically,
 so only files from before this change need the button.
 
 Nothing is sent anywhere to do this. A scanned PDF holds pictures rather than words, so

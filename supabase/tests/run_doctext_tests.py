@@ -50,11 +50,11 @@ eq("the text and the time are stored",
    [('Q1 roadmap: ship the relay, then the inbox.', True)])
 as_user(mate)
 refused("empty text is refused", lambda: q("select set_doc_text(%s,'   ')", (str(d),)), "no text to save")
-eq("a long document is cut to the cap", q("select set_doc_text(%s,%s)", (str(d), 'x' * 30000)), [(20000,)])
+eq("a long document is cut to the cap", q("select set_doc_text(%s,%s)", (str(d), 'x' * 130000)), [(120000,)])
 as_user(out)
 refused("someone outside the project cannot", lambda: q("select set_doc_text(%s,'peek')", (str(d),)), "Document not found")
 admin()
-eq("their attempt changed nothing", q("select length(preview_text) from docs where id=%s", (str(d),)), [(20000,)])
+eq("their attempt changed nothing", q("select length(preview_text) from docs where id=%s", (str(d),)), [(120000,)])
 
 print("\n--- the column itself stays closed ---")
 as_user(mate)
@@ -65,5 +65,5 @@ refused("not even by the uploader",
         lambda: q("update docs set preview_text='hand written' where id=%s", (str(d),)), "permission denied")
 refused("and the cap is a constraint, not just the function",
         lambda: q("insert into docs(project_id,name,file_type,owner_id,storage_path,preview_text) values (%s,'big.txt','txt',%s,'x/big.txt',%s)",
-                  (str(p), str(pm), 'y' * 20001)), "docs_preview_length")
+                  (str(p), str(pm), 'y' * 120001)), "docs_preview_length")
 print("\nFAILED: %d" % fails); sys.exit(1 if fails else 0)

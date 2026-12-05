@@ -121,7 +121,7 @@ const TOOLS: Tool[] = [
     run: async (a, c) => {
       const d = out(await c.sb.from('docs').select('id,name,description,project_id,preview_text,extracted_at,created_at').eq('id', a.doc_id).maybeSingle()) as Record<string, string> | null;
       if (!d) throw new Error('Document not found.');
-      return { ...d, preview_text: (d.preview_text || '').slice(0, 40000),
+      return { ...d, preview_text: (d.preview_text || '').slice(0, 120000),
                read: !!(d.preview_text || '').trim() };
     }
   },
