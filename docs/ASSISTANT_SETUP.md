@@ -148,6 +148,23 @@ waits for the whole answer.
 The thread is kept. Opening the Assistant again brings back the last conversation;
 **New chat** starts a fresh one.
 
+## Handing it a file in the chat
+
+The paperclip beside the microphone takes one file — a PDF, a Word or
+PowerPoint file, a sheet, a text file — and the text comes out of it **in your
+browser**, with the same reader the Docs screen uses. Nothing is uploaded, and
+nothing is stored: the text travels with that one message, and the attachment is
+let go as soon as it is sent.
+
+Use it for something you do not want to keep: a PDF somebody emailed you, a
+sheet you are about to throw away, a page you want read once. For a roadmap or
+a spec the team will come back to, put it in **Docs** instead — then it has a
+home, everyone can read it, and the assistant can find it by itself.
+
+Up to 20,000 characters of the file are sent. A scanned PDF is pictures of
+words, not words, so nothing comes out of it; the page says so rather than
+sending an empty file.
+
 ## Documents it can read
 
 A roadmap in a PDF is useless to the assistant until somebody has read it. On the **Docs**

@@ -15,5 +15,9 @@ alter table storage.objects enable row level security;
 create function storage.foldername(name text) returns text[] language sql immutable as $$ select string_to_array(name, '/') $$;
 create publication supabase_realtime;
 grant usage on schema public, auth, storage to anon, authenticated;
+-- Hosted Supabase gives these roles table privileges on storage and lets the
+-- policies decide; mirror that, or every policy test fails on the grant instead.
+grant select, insert, update, delete on storage.objects to anon, authenticated;
+grant select on storage.buckets to anon, authenticated;
 alter default privileges in schema public grant all on tables to anon, authenticated;
 alter default privileges in schema public grant all on sequences to anon, authenticated;
